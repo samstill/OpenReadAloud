@@ -16,7 +16,7 @@ A speaker button sits in every note's header, a floating pill follows your selec
 - **Copilot integration** — read-aloud buttons injected into Copilot chat responses, with tables, code blocks, and source chips excluded from speech.
 - **Local TTS server** — an OpenAI-compatible HTTP server (`http://127.0.0.1:8880`) supporting Phonon, Supertonic and Kokoro voices.
 - **Managed auto-start** — Obsidian Desktop launches and monitors the server for you; Web Speech is used as a fallback if the local engine fails.
-- **Live line highlighting** — the line or rendered block currently being spoken is highlighted and scrolled into view while a note is read aloud.
+- **Live highlighting** — the current line/block, and each word as it is spoken (karaoke style), is highlighted in live preview, reading mode and selections, and scrolled into view while a note is read aloud.
 - **One-click local setup** — a settings button and command that install `uv` if missing, make the server scripts executable, and download/verify the selected model.
 - **Clean speech text** — strips frontmatter, comments, fenced code, tables and other non-prose blocks before synthesis.
 
@@ -69,7 +69,7 @@ curl http://127.0.0.1:8880/health
 ## Usage
 
 - **Active note:** click the speaker button in the note header, or the skip-non-prose button beside it.
-- **Selection:** highlight text and click the floating pill, or right-click → **Read aloud selection**.
+- **Selection:** highlight text and click the floating pill, or right-click → **Read aloud selection**. The selected text is highlighted word by word as it is read.
 - **Copilot:** click the Read Aloud button on a Copilot response.
 - **Command palette (`Ctrl/Cmd + P`):**
   - `Read Aloud AI: Read aloud active document`
@@ -77,6 +77,7 @@ curl http://127.0.0.1:8880/health
   - `Read Aloud AI: Stop reading aloud`
   - `Read Aloud AI: Toggle skip tables, charts, and code blocks`
   - `Read Aloud AI: Toggle read-aloud line highlighting`
+  - `Read Aloud AI: Toggle spoken-word highlighting`
   - `Read Aloud AI: One-click setup (install uv, download model)`
 
 ## Settings
@@ -94,6 +95,7 @@ curl http://127.0.0.1:8880/health
 | Web Speech fallback | on | Use browser TTS if the server is unavailable |
 | Selection pill | on | Show the floating selection control |
 | Highlight current line | on | Highlight and scroll to the line/block being spoken |
+| Highlight the spoken word | on | Highlight each word as it is read (works in live preview, reading mode and selections) |
 
 Voices by engine: Phonon (12 voices, e.g. `Zoey`, `Juniper`), Supertonic (`F1`–`F5`, `M1`–`M5`), Kokoro (`af_heart`, etc.).
 

@@ -82,6 +82,7 @@ const DEFAULT_SETTINGS = {
   autoFallbackToWebSpeech: true,
   showSelectionPill: true,
   highlightCurrentLine: true,
+  highlightCurrentWord: true,
 };
 
 /**
@@ -348,6 +349,23 @@ class ReadAloudPlugin extends Plugin {
     });
 
     this.addCommand({
+      id: "toggle-word-highlight",
+      name: "Toggle spoken-word highlighting",
+      callback: async () => {
+        this.settings.highlightCurrentWord = !this.settings.highlightCurrentWord;
+        await this.saveSettings();
+        if (!this.settings.highlightCurrentWord && this.activeSession) {
+          this.stopWordClock(this.activeSession);
+        }
+        new Notice(
+          this.settings.highlightCurrentWord
+            ? "Read Aloud: word highlighting on"
+            : "Read Aloud: word highlighting off"
+        );
+      },
+    });
+
+    this.addCommand({
       id: "one-click-setup",
       name: "One-click setup (install uv, download model)",
       callback: () => this.oneClickSetup(),
@@ -404,6 +422,11 @@ class ReadAloudPlugin extends Plugin {
 
   onunload() {
     this.stopPlayback();
+    try {
+      document
+        .querySelectorAll(".read-aloud-word-overlay")
+        .forEach((el) => el.remove());
+    } catch (_) {}
     if (this.copilotObserver) {
       this.copilotObserver.disconnect();
       this.copilotObserver = null;
@@ -909,7 +932,13 @@ class ReadAloudPlugin extends Plugin {
     this.registerDomEvent(doc, "mouseup", scheduleCheck);
     this.registerDomEvent(doc, "keyup", scheduleCheck);
     this.registerDomEvent(doc, "selectionchange", scheduleCheck);
-    this.registerDomEvent(doc, "scroll", () => this.hideSelectionPill(doc), true);
+    this.registerDomEvent(doc, "scroll", () => {
+      this.hideSelectionPill(doc);
+      if (this.activeSession) this.repaintCurrentWord(this.activeSession);
+    }, true);
+    this.registerDomEvent(doc.defaultView || window, "resize", () => {
+      if (this.activeSession) this.repaintCurrentWord(this.activeSession);
+    });
     this.registerDomEvent(doc, "keydown", (e) => {
       if (e.key === "Escape") {
         this.hideSelectionPill(doc);
@@ -996,6 +1025,43 @@ class ReadAloudPlugin extends Plugin {
     return edText.length >= 2 ? edText : "";
   }
 
+  // Find the DOM range for the text being read from a selection, so words can be
+  // highlighted even when the selection was made in the editor or via the palette.
+  getSelectionRangeForText(text) {
+    const norm = (s) => String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
+    const target = norm(text).slice(0, 60);
+    if (!target) return null;
+
+    const validate = (range) => {
+      try {
+        if (!range || !range.startContainer || !range.startContainer.isConnected) return null;
+        const rangeText = norm(range.toString());
+        if (!rangeText) return null;
+        if (rangeText.startsWith(target.slice(0, 40)) || target.startsWith(rangeText.slice(0, 40))) {
+          return range;
+        }
+      } catch (_) {}
+      return null;
+    };
+
+    try {
+      const sel = document.getSelection();
+      if (sel && !sel.isCollapsed && sel.rangeCount > 0) {
+        const current = validate(sel.getRangeAt(0));
+        if (current) return current.cloneRange();
+      }
+    } catch (_) {}
+
+    try {
+      if (this.lastSelectionRange) {
+        const remembered = validate(this.lastSelectionRange);
+        if (remembered) return remembered.cloneRange();
+      }
+    } catch (_) {}
+
+    return null;
+  }
+
   updateSelectionPill(doc) {
     if (!this.settings.showSelectionPill || doc.querySelector(".read-aloud-selection-toolbar-btn")) {
       this.hideSelectionPill(doc);
@@ -1037,6 +1103,9 @@ class ReadAloudPlugin extends Plugin {
     }
 
     const range = sel.getRangeAt(0);
+    try {
+      this.lastSelectionRange = range.cloneRange();
+    } catch (_) {}
     const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0 && r.height > 0);
     const rect = rects.length > 0 ? rects[0] : range.getBoundingClientRect();
     if (!rect || (rect.width === 0 && rect.height === 0)) {
@@ -1159,7 +1228,24 @@ class ReadAloudPlugin extends Plugin {
     return null;
   }
 
-  clearLineHighlight(session) {
+  ensureLineHighlightClass(session) {
+    if (!session || !session.highlightedEl || !this.settings.highlightCurrentLine) return;
+    const el = session.highlightedEl;
+    try {
+      if (el.isConnected && !el.classList.contains("read-aloud-highlight-line")) {
+        el.classList.add("read-aloud-highlight-line");
+      }
+    } catch (_) {}
+  }
+
+  clearHighlight(session) {
+    this.stopWordClock(session);
+    if (session && session.lineGuard) {
+      try {
+        clearInterval(session.lineGuard);
+      } catch (_) {}
+      session.lineGuard = null;
+    }
     if (!session) return;
     try {
       if (session.highlightedEl) {
@@ -1169,15 +1255,377 @@ class ReadAloudPlugin extends Plugin {
     session.highlightedEl = null;
     session.highlightedLine = null;
     session.highlightView = null;
+    session.consumedEl = null;
+    session.consumedWords = 0;
   }
 
-  updateLineHighlight(chunk, session) {
-    if (!this.settings.highlightCurrentLine || !chunk || chunk.line == null || !session) return;
-    this.clearLineHighlight(session);
+  // Kept for backwards compatibility (settings toggle, stopPlayback)
+  clearLineHighlight(session) {
+    this.clearHighlight(session);
+  }
 
-    const view = this.findSessionView(session);
-    if (!view) return;
+  // -------------------------------------------------------------------------
+  // Word-level ("karaoke") highlighting
+  // -------------------------------------------------------------------------
 
+  normalizeWord(word) {
+    return String(word || "")
+      .toLowerCase()
+      .replace(/^[^\p{L}\p{N}]+/u, "")
+      .replace(/[^\p{L}\p{N}]+$/u, "");
+  }
+
+  wordWeight(word) {
+    const letters = String(word || "").replace(/[^\p{L}\p{N}]/gu, "").length;
+    let weight = 1 + Math.max(1, letters) * 0.85;
+    if (/[,;:]$/.test(word)) weight += 1.6;
+    if (/[.!?]$/.test(word)) weight += 2.4;
+    if (/[—–-]$/.test(word)) weight += 1.0;
+    return weight;
+  }
+
+  buildWordTimeline(text) {
+    const tokens = String(text || "").split(/\s+/).filter(Boolean);
+    if (!tokens.length) return [];
+
+    // Symbol-only tokens (—, →, etc.) can't be matched to a highlightable word,
+    // so fold their duration into the neighbouring word instead of showing a gap.
+    const words = [];
+    const weights = [];
+    let carried = 0;
+    for (const token of tokens) {
+      const weight = this.wordWeight(token);
+      if (!this.normalizeWord(token)) {
+        if (words.length) weights[weights.length - 1] += weight;
+        else carried += weight;
+        continue;
+      }
+      words.push(token);
+      weights.push(weight + carried);
+      carried = 0;
+    }
+    if (carried && weights.length) weights[weights.length - 1] += carried;
+    if (!words.length) return [];
+
+    const total = weights.reduce((a, b) => a + b, 0) || 1;
+    let acc = 0;
+    return words.map((word, i) => {
+      const start = acc / total;
+      acc += weights[i];
+      return { word, start, end: acc / total };
+    });
+  }
+
+  buildCharOffsets(text) {
+    const offsets = [];
+    const re = /\S+/g;
+    let match;
+    while ((match = re.exec(String(text || "")))) {
+      if (!this.normalizeWord(match[0])) continue;
+      offsets.push(match.index);
+    }
+    return offsets;
+  }
+
+  ensureWordOverlay(doc) {
+    if (!this.wordOverlays) this.wordOverlays = new WeakMap();
+    let overlay = this.wordOverlays.get(doc);
+    if (overlay && overlay.isConnected) return overlay;
+    overlay = doc.createElement("div");
+    overlay.className = "read-aloud-word-overlay";
+    doc.body.appendChild(overlay);
+    this.wordOverlays.set(doc, overlay);
+    return overlay;
+  }
+
+  collectDomWords(root, doc, clipRange = null) {
+    const words = [];
+    if (!root || !doc) return words;
+
+    let walkRoot = root;
+    if (clipRange && clipRange.commonAncestorContainer) {
+      const container = clipRange.commonAncestorContainer;
+      walkRoot = container.nodeType === 3 ? container.parentElement : container;
+    }
+    if (!walkRoot || !walkRoot.ownerDocument) return words;
+
+    const walker = doc.createTreeWalker(walkRoot, NodeFilter.SHOW_TEXT, {
+      acceptNode: (node) => {
+        if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+        const parent = node.parentElement;
+        if (!parent) return NodeFilter.FILTER_REJECT;
+        if (
+          parent.closest(
+            ".read-aloud-word-overlay, .cm-widgetBuffer, .copy-code-button, script, style, .cm-foldPlaceholder"
+          )
+        ) {
+          return NodeFilter.FILTER_REJECT;
+        }
+        if (clipRange) {
+          try {
+            if (!clipRange.intersectsNode(node)) return NodeFilter.FILTER_REJECT;
+          } catch (_) {
+            return NodeFilter.FILTER_REJECT;
+          }
+        }
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    });
+
+    let node;
+    while ((node = walker.nextNode())) {
+      const value = node.nodeValue;
+      const re = /[^\s]+/g;
+      let match;
+      while ((match = re.exec(value))) {
+        let start = match.index;
+        let end = match.index + match[0].length;
+        if (clipRange) {
+          if (node === clipRange.startContainer) start = Math.max(start, clipRange.startOffset);
+          if (node === clipRange.endContainer) end = Math.min(end, clipRange.endOffset);
+          if (end <= start) continue;
+        }
+        const norm = this.normalizeWord(value.slice(start, end));
+        if (!norm) continue;
+        words.push({ node, start, end, norm });
+      }
+    }
+    return words;
+  }
+
+  alignSpokenWords(spokenWords, domWords, startIndex = 0, lookahead = 14) {
+    const indices = [];
+    let cursor = Math.max(0, startIndex | 0);
+    for (const spoken of spokenWords) {
+      const target = this.normalizeWord(spoken);
+      let found = -1;
+      if (target) {
+        const limit = Math.min(domWords.length, cursor + lookahead);
+        for (let i = cursor; i < limit; i++) {
+          if (domWords[i].norm === target) {
+            found = i;
+            break;
+          }
+        }
+        if (found < 0) {
+          for (let i = cursor; i < limit; i++) {
+            const norm = domWords[i].norm;
+            if (!norm) continue;
+            const near =
+              (norm.startsWith(target) || target.startsWith(norm)) &&
+              Math.abs(norm.length - target.length) <= 2;
+            if (near) {
+              found = i;
+              break;
+            }
+          }
+        }
+      }
+      indices.push(found);
+      if (found >= 0) cursor = found + 1;
+    }
+    return { indices, cursor };
+  }
+
+  wordRangeAt(doc, word) {
+    try {
+      const range = doc.createRange();
+      range.setStart(word.node, word.start);
+      range.setEnd(word.node, word.end);
+      return range;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  startWordHighlight(chunk, session, root, options = {}) {
+    if (!this.settings.highlightCurrentWord || !chunk || !session || !root) return;
+    const text = String(chunk.text || "");
+    const timeline = this.buildWordTimeline(text);
+    if (!timeline.length) return;
+
+    const doc = root.ownerDocument || document;
+    const clipRange = options.clipRange || null;
+    const domWords = this.collectDomWords(root, doc, clipRange);
+    if (!domWords.length) return;
+
+    const sameTarget = session.consumedEl === root;
+    const startIndex = sameTarget ? Math.min(session.consumedWords || 0, domWords.length) : 0;
+    const { indices, cursor } = this.alignSpokenWords(
+      timeline.map((t) => t.word),
+      domWords,
+      startIndex
+    );
+
+    session.consumedEl = root;
+    session.consumedWords = cursor;
+
+    const ranges = indices.map((idx) => (idx >= 0 ? this.wordRangeAt(doc, domWords[idx]) : null));
+    if (!ranges.some(Boolean)) return;
+
+    session.wordTimeline = timeline;
+    session.wordRanges = ranges;
+    session.wordCharOffsets = this.buildCharOffsets(text);
+    session.wordIndex = -1;
+    session.wordBoundarySeen = false;
+    session.wordRoot = root;
+    session.wordOverlayDoc = doc;
+  }
+
+  paintWordBoxes(session, range) {
+    if (!session) return;
+    const doc = session.wordOverlayDoc || document;
+    const overlay = this.ensureWordOverlay(doc);
+    const boxes = session.wordBoxes || (session.wordBoxes = []);
+
+    let rects = [];
+    if (range) {
+      try {
+        rects = Array.from(range.getClientRects());
+      } catch (_) {
+        rects = [];
+      }
+      rects = rects.filter((r) => r.width > 0 && r.height > 0);
+    }
+
+    for (let i = 0; i < rects.length; i++) {
+      let box = boxes[i];
+      if (!box) {
+        box = doc.createElement("div");
+        box.className = "read-aloud-word-hl";
+        overlay.appendChild(box);
+        boxes.push(box);
+      }
+      const rect = rects[i];
+      box.style.left = `${Math.round(rect.left - 1)}px`;
+      box.style.top = `${Math.round(rect.top)}px`;
+      box.style.width = `${Math.round(rect.width + 2)}px`;
+      box.style.height = `${Math.round(rect.height)}px`;
+      box.style.display = "block";
+    }
+    for (let i = rects.length; i < boxes.length; i++) boxes[i].style.display = "none";
+  }
+
+  showWordIndex(session, index) {
+    if (!session || !session.wordRanges) return;
+    const range = session.wordRanges[index] || null;
+    session.wordIndex = index;
+    this.paintWordBoxes(session, range);
+  }
+
+  repaintCurrentWord(session) {
+    if (!session || !session.wordRanges) return;
+    if (session.wordIndex == null || session.wordIndex < 0) return;
+    this.paintWordBoxes(session, session.wordRanges[session.wordIndex] || null);
+  }
+
+  stopWordClock(session) {
+    if (!session) return;
+    if (session.wordRaf) {
+      try {
+        cancelAnimationFrame(session.wordRaf);
+      } catch (_) {}
+      session.wordRaf = null;
+    }
+    if (session.wordBoxes) {
+      for (const box of session.wordBoxes) box.style.display = "none";
+    }
+    session.wordTimeline = null;
+    session.wordRanges = null;
+    session.wordIndex = -1;
+    session.wordBoundarySeen = false;
+  }
+
+  applyWordFraction(session, fraction) {
+    const timeline = session.wordTimeline;
+    if (!timeline || !timeline.length) return;
+    this.ensureLineHighlightClass(session);
+    let index = timeline.length - 1;
+    for (let i = 0; i < timeline.length; i++) {
+      if (fraction < timeline[i].end) {
+        index = i;
+        break;
+      }
+    }
+    if (index === session.wordIndex) return;
+    this.showWordIndex(session, index);
+  }
+
+  startAudioWordClock(session, audio) {
+    if (!session || !session.wordTimeline) return;
+    if (session.wordRaf) {
+      try {
+        cancelAnimationFrame(session.wordRaf);
+      } catch (_) {}
+    }
+    const startedAt = performance.now();
+    const wordCount = session.wordTimeline.length;
+    const tick = () => {
+      if (!session || session.cancelled || session.audioEl !== audio) return;
+      let fraction = 0;
+      const duration = Number(audio.duration);
+      if (isFinite(duration) && duration > 0) {
+        fraction = Math.max(0, Math.min(1, audio.currentTime / duration));
+      } else {
+        const rate = Math.max(0.5, Number(this.settings.speed) || 1);
+        const estimateMs = Math.max(400, ((wordCount / 2.8) / rate) * 1000);
+        fraction = Math.min(1, (performance.now() - startedAt) / estimateMs);
+      }
+      this.applyWordFraction(session, fraction);
+      session.wordRaf = requestAnimationFrame(tick);
+    };
+    session.wordRaf = requestAnimationFrame(tick);
+  }
+
+  startEstimatedWordClock(session, rate = 1) {
+    if (!session || !session.wordTimeline) return;
+    if (session.wordRaf) {
+      try {
+        cancelAnimationFrame(session.wordRaf);
+      } catch (_) {}
+    }
+    const startedAt = performance.now();
+    const wordCount = session.wordTimeline.length;
+    const estimateMs = Math.max(400, ((wordCount / 2.8) / Math.max(0.5, rate)) * 1000);
+    const tick = () => {
+      if (!session || session.cancelled || session.wordBoundarySeen) return;
+      this.applyWordFraction(session, Math.min(1, (performance.now() - startedAt) / estimateMs));
+      session.wordRaf = requestAnimationFrame(tick);
+    };
+    session.wordRaf = requestAnimationFrame(tick);
+  }
+
+  handleSpeechBoundary(session, text, event) {
+    if (!session || session.cancelled || !session.wordRanges) return;
+    const charIndex = event && typeof event.charIndex === "number" ? event.charIndex : -1;
+    if (charIndex < 0) return;
+    const offsets = session.wordCharOffsets || this.buildCharOffsets(text);
+    if (!offsets || !offsets.length) return;
+
+    let index = 0;
+    for (let i = 0; i < offsets.length; i++) {
+      if (offsets[i] <= charIndex) index = i;
+      else break;
+    }
+
+    if (!session.wordBoundarySeen) {
+      session.wordBoundarySeen = true;
+      if (session.wordRaf) {
+        try {
+          cancelAnimationFrame(session.wordRaf);
+        } catch (_) {}
+        session.wordRaf = null;
+      }
+    }
+    if (index === session.wordIndex) return;
+    this.showWordIndex(session, index);
+  }
+
+  // -------------------------------------------------------------------------
+  // Chunk -> DOM target resolution
+  // -------------------------------------------------------------------------
+
+  resolveDocumentTarget(view, chunk) {
     const norm = (s) =>
       String(s || "")
         .replace(/\s+/g, " ")
@@ -1193,8 +1641,6 @@ class ReadAloudPlugin extends Plugin {
         const line = Math.max(0, chunk.line);
         editor.setCursor({ line, ch: 0 });
         editor.scrollIntoView({ from: { line, ch: 0 }, to: { line, ch: 0 } }, true);
-        session.highlightedLine = line;
-        session.highlightView = view;
 
         let cmLine = null;
         try {
@@ -1211,22 +1657,18 @@ class ReadAloudPlugin extends Plugin {
           const cmLines = view.contentEl?.querySelectorAll(".cm-line");
           cmLine = cmLines && cmLines[Math.min(line, cmLines.length - 1)];
         }
-        if (cmLine) {
-          cmLine.classList.add("read-aloud-highlight-line");
-          session.highlightedEl = cmLine;
-        }
-        return;
+        return { el: cmLine || null, isEditor: true, line };
       }
 
       const root =
         view.contentEl?.querySelector(".markdown-preview-view") ||
         view.contentEl?.querySelector(".markdown-rendered") ||
         view.contentEl;
-      if (!root) return;
+      if (!root) return null;
       const blocks = Array.from(
         root.querySelectorAll("p, li, h1, h2, h3, h4, h5, h6, blockquote, td, th")
       ).filter((b) => norm(b.textContent).length > 0);
-      if (!blocks.length) return;
+      if (!blocks.length) return null;
 
       const needle = norm(chunk.source || chunk.text);
       let el = null;
@@ -1251,12 +1693,74 @@ class ReadAloudPlugin extends Plugin {
         if (bestScore > 0) el = blocks[best];
       }
       if (!el) el = blocks[Math.min(chunk.line, blocks.length - 1)];
-      if (el) {
-        el.classList.add("read-aloud-highlight-line");
-        el.scrollIntoView({ block: "center", behavior: "smooth" });
-        session.highlightedEl = el;
-      }
-    } catch (_) {}
+      return el ? { el, isEditor: false, line: chunk.line } : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  highlightSelectionChunk(chunk, session) {
+    let range = session.selectionRange;
+    try {
+      if (!range || !range.startContainer || !range.startContainer.isConnected) range = null;
+    } catch (_) {
+      range = null;
+    }
+    if (!range) return;
+    let root = range.commonAncestorContainer;
+    if (!root) return;
+    if (root.nodeType === 3) root = root.parentElement;
+    if (!root) return;
+    this.startWordHighlight(chunk, session, root, { clipRange: range });
+  }
+
+  updateLineHighlight(chunk, session) {
+    if (!chunk || !session) return;
+    this.stopWordClock(session);
+    if (session.lineGuard) {
+      try {
+        clearInterval(session.lineGuard);
+      } catch (_) {}
+      session.lineGuard = null;
+    }
+    if (session.highlightedEl) {
+      try {
+        session.highlightedEl.classList.remove("read-aloud-highlight-line");
+      } catch (_) {}
+      session.highlightedEl = null;
+    }
+
+    const wantLine = Boolean(this.settings.highlightCurrentLine);
+    const wantWord = Boolean(this.settings.highlightCurrentWord);
+    if (!wantLine && !wantWord) return;
+
+    if (chunk.line == null) {
+      if (wantWord) this.highlightSelectionChunk(chunk, session);
+      return;
+    }
+
+    const view = this.findSessionView(session);
+    if (!view) return;
+    session.highlightView = view;
+
+    const target = this.resolveDocumentTarget(view, chunk);
+    if (!target || !target.el) return;
+
+    if (wantLine) {
+      try {
+        target.el.classList.add("read-aloud-highlight-line");
+      } catch (_) {}
+      session.highlightedEl = target.el;
+      session.highlightedLine = target.line;
+      // CodeMirror re-syncs its line DOM and can drop foreign classes; keep it applied.
+      session.lineGuard = setInterval(() => this.ensureLineHighlightClass(session), 60);
+    }
+    if (!target.isEditor) {
+      try {
+        target.el.scrollIntoView({ block: "center", behavior: "smooth" });
+      } catch (_) {}
+    }
+    if (wantWord) this.startWordHighlight(chunk, session, target.el);
   }
 
   // =========================================================================
@@ -1409,16 +1913,18 @@ class ReadAloudPlugin extends Plugin {
     return [];
   }
 
-  async playText({ text, sourceType, sourceId, isMarkdown = true }) {
+  async playText({ text, sourceType, sourceId, isMarkdown = true, range = null }) {
     this.stopPlayback();
 
     const cleaned = cleanTextForSpeech(text, {
       isMarkdown,
       skipNonProseBlocks: this.settings.skipNonProseBlocks,
     });
-    const useLineHighlight =
-      sourceType === "document" && this.settings.highlightCurrentLine && Boolean(nodeFs);
-    const chunks = useLineHighlight
+    const wantSourceLines =
+      sourceType === "document" &&
+      (this.settings.highlightCurrentLine || this.settings.highlightCurrentWord) &&
+      Boolean(nodeFs);
+    const chunks = wantSourceLines
       ? splitIntoSpeechChunksWithLines(text, {
           skipNonProseBlocks: this.settings.skipNonProseBlocks,
         })
@@ -1440,6 +1946,17 @@ class ReadAloudPlugin extends Plugin {
       highlightedEl: null,
       highlightedLine: null,
       highlightView: null,
+      wordBoxes: [],
+      wordTimeline: null,
+      wordRanges: null,
+      wordCharOffsets: null,
+      wordIndex: -1,
+      wordRaf: null,
+      wordBoundarySeen: false,
+      wordOverlayDoc: null,
+      consumedEl: null,
+      consumedWords: 0,
+      selectionRange: sourceType === "selection" ? range || this.getSelectionRangeForText(text) : null,
     };
     this.activeSession = session;
     this.syncButtonStates();
@@ -1542,7 +2059,7 @@ class ReadAloudPlugin extends Plugin {
       }
 
       this.updateLineHighlight(chunks[i], session);
-      await this.playAudioUrl(objectUrl, session);
+      await this.playAudioUrl(objectUrl, session, chunks[i]);
       session.objectUrls.delete(objectUrl);
       try {
         URL.revokeObjectURL(objectUrl);
@@ -1584,7 +2101,7 @@ class ReadAloudPlugin extends Plugin {
     return url;
   }
 
-  playAudioUrl(url, session) {
+  playAudioUrl(url, session, chunk = null) {
     return new Promise((resolve, reject) => {
       if (session.cancelled) {
         resolve();
@@ -1598,6 +2115,7 @@ class ReadAloudPlugin extends Plugin {
         audio.preservesPitch = true;
       }
       session.audioEl = audio;
+      if (chunk) this.startAudioWordClock(session, audio);
 
       const cleanup = () => {
         audio.onended = null;
@@ -1606,6 +2124,7 @@ class ReadAloudPlugin extends Plugin {
       };
 
       audio.onended = () => {
+        this.paintWordBoxes(session, null);
         cleanup();
         resolve();
       };
@@ -1642,17 +2161,23 @@ class ReadAloudPlugin extends Plugin {
     for (let i = 0; i < chunks.length; i++) {
       if (session.cancelled) break;
       const chunk = chunks[i];
+      const spokenText = chunk.text || chunk;
       this.updateLineHighlight(chunk, session);
       await new Promise((resolve, reject) => {
-        const utter = new SpeechSynthesisUtterance(chunk.text || chunk);
+        const utter = new SpeechSynthesisUtterance(spokenText);
         utter.rate = Math.max(0.5, Math.min(2.0, Number(this.settings.speed) || 1.0));
         utter.onstart = () => {
           if (!session.cancelled && session.state !== "playing") {
             session.state = "playing";
             this.syncButtonStates();
           }
+          this.startEstimatedWordClock(session, utter.rate);
         };
-        utter.onend = () => resolve();
+        utter.onboundary = (ev) => this.handleSpeechBoundary(session, spokenText, ev);
+        utter.onend = () => {
+          this.paintWordBoxes(session, null);
+          resolve();
+        };
         utter.onerror = (ev) => {
           if (session.cancelled || ev.error === "interrupted" || ev.error === "canceled") resolve();
           else reject(new Error(ev.error || "Speech synthesis error"));
@@ -1980,6 +2505,19 @@ class ReadAloudSettingTab extends PluginSettingTab {
           await this.plugin.saveSettings();
           if (!val && this.plugin.activeSession) {
             this.plugin.clearLineHighlight(this.plugin.activeSession);
+          }
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Highlight the word being spoken")
+      .setDesc("Highlights each word as it is read, in both live preview, reading mode and selections.")
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.highlightCurrentWord).onChange(async (val) => {
+          this.plugin.settings.highlightCurrentWord = val;
+          await this.plugin.saveSettings();
+          if (!val && this.plugin.activeSession) {
+            this.plugin.stopWordClock(this.plugin.activeSession);
           }
         })
       );

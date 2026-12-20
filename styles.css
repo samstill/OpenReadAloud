@@ -178,7 +178,24 @@
   background-color: var(--text-selection, rgba(125, 155, 255, 0.22)) !important;
   box-shadow: inset 2px 0 0 var(--interactive-accent, #7c8cff) !important;
   border-radius: 3px;
-  transition: background-color 120ms ease, box-shadow 120ms ease;
+}
+
+/* Word currently being spoken (positioned overlay, works in editor + reading view) */
+.read-aloud-word-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.read-aloud-word-hl {
+  position: absolute;
+  display: none;
+  border-radius: 3px;
+  background-color: var(--interactive-accent, #7c8cff);
+  opacity: 0.3;
+  pointer-events: none;
 }
 
 /* Settings status badge */
