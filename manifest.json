@@ -1,0 +1,9 @@
+{
+  "id": "open-read-aloud",
+  "name": "Read Aloud AI",
+  "version": "1.0.0",
+  "minAppVersion": "1.4.0",
+  "description": "Read Obsidian notes, Copilot replies and selections aloud with local or online voices, with a document-header speaker and selection pill.",
+  "author": "Harshit Padha",
+  "isDesktopOnly": true
+}

@@ -1,0 +1,188 @@
+/* Read Aloud - Minimalist UI styles */
+
+.read-aloud-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  color: var(--text-muted);
+  border-radius: var(--radius-s, 4px);
+  transition: color 140ms ease, background-color 140ms ease, opacity 140ms ease, transform 140ms ease;
+  box-shadow: none;
+}
+
+.read-aloud-btn:hover {
+  color: var(--text-normal);
+  background-color: var(--background-modifier-hover);
+}
+
+.read-aloud-btn:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 1px;
+}
+
+.read-aloud-btn svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+  pointer-events: none;
+}
+
+/* Copilot inline footer button next to Copy — matches Copilot's ghost2 + fit button */
+.read-aloud-copilot-btn,
+.read-aloud-copilot-header-btn {
+  width: auto;
+  height: auto;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 4px !important;
+  margin: 0 !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+  border: none !important;
+  color: var(--text-faint);
+  flex-shrink: 0;
+}
+
+.read-aloud-copilot-btn:hover,
+.read-aloud-copilot-header-btn:hover {
+  background: transparent !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+  color: var(--text-normal);
+}
+
+.read-aloud-copilot-header-btn {
+  height: 28px;
+  padding: 0 6px !important;
+}
+
+/* Skip non-prose blocks toggle active state */
+.read-aloud-skip-btn.is-active {
+  color: var(--interactive-accent) !important;
+}
+
+/* Copilot floating selection toolbar icon button */
+.read-aloud-selection-toolbar-btn {
+  width: 26px;
+  height: 26px;
+  padding: 4px;
+  background: transparent !important;
+  box-shadow: none !important;
+  border: none !important;
+  color: var(--text-normal);
+  flex-shrink: 0;
+  border-radius: var(--radius-s, 4px);
+}
+
+.read-aloud-selection-toolbar-btn:hover {
+  background-color: var(--background-modifier-hover) !important;
+}
+
+/* Keep footer visible when actively reading/loading a Copilot message */
+.read-aloud-force-visible {
+  opacity: 1 !important;
+}
+
+/* Document header button next to Reading/Editing toggle */
+.read-aloud-doc-btn {
+  color: var(--icon-color, var(--text-muted));
+}
+
+.read-aloud-doc-btn:hover {
+  color: var(--icon-color-hover, var(--text-normal));
+}
+
+/* Active / Loading states */
+.read-aloud-btn.is-playing {
+  color: var(--interactive-accent) !important;
+  opacity: 1 !important;
+}
+
+.read-aloud-btn.is-loading {
+  color: var(--interactive-accent);
+  opacity: 0.9 !important;
+}
+
+.read-aloud-btn.is-loading svg {
+  animation: read-aloud-pulse 1s ease-in-out infinite;
+}
+
+@keyframes read-aloud-pulse {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(0.94);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* Minimalist floating selection action pill */
+.read-aloud-selection-pill {
+  position: fixed;
+  z-index: 9999;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 999px;
+  background-color: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.16);
+  color: var(--text-muted);
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(3px) scale(0.95);
+  transition: opacity 120ms ease, transform 120ms ease, color 120ms ease, background-color 120ms ease, border-color 120ms ease;
+  pointer-events: auto;
+}
+
+.read-aloud-selection-pill.is-visible {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.read-aloud-selection-pill:hover {
+  color: var(--text-normal);
+  background-color: var(--background-modifier-hover);
+}
+
+.read-aloud-selection-pill.is-playing {
+  color: var(--interactive-accent);
+  border-color: var(--interactive-accent);
+}
+
+.read-aloud-selection-pill.is-loading svg {
+  animation: read-aloud-pulse 1s ease-in-out infinite;
+}
+
+.read-aloud-selection-pill svg {
+  width: 15px;
+  height: 15px;
+  display: block;
+  pointer-events: none;
+}
+
+/* Settings status badge */
+.read-aloud-status-row {
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+  margin-top: 4px;
+}
+
+.read-aloud-status-ok {
+  color: var(--text-success, #22c55e);
+}
+
+.read-aloud-status-err {
+  color: var(--text-error, #ef4444);
+}
