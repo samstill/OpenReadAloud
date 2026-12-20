@@ -265,7 +265,7 @@ function splitIntoSpeechChunksWithLines(
     if (!cleaned) continue;
 
     for (const part of splitIntoSpeechChunks(cleaned, maxChars)) {
-      out.push({ text: part, line: i });
+      out.push({ text: part, line: i, source: cleaned });
     }
   }
   return out;
@@ -1144,13 +1144,16 @@ class ReadAloudPlugin extends Plugin {
   findSessionView(session) {
     if (!session || !session.sourceId) return null;
     try {
-      const views = this.app.workspace.getViewsOfType
-        ? this.app.workspace.getViewsOfType("markdown")
+      const leaves = this.app.workspace.getLeavesOfType
+        ? this.app.workspace.getLeavesOfType("markdown")
         : [];
-      for (const view of views) {
-        if (this.getDocumentKey(view, view.leaf) === session.sourceId) return view;
+      for (const leaf of leaves) {
+        const view = leaf && leaf.view;
+        if (view && this.getDocumentKey(view, leaf) === session.sourceId) return view;
       }
-      const active = this.app.workspace.getActiveViewOfType(MarkdownView);
+    } catch (_) {}
+    try {
+      const active = this.app.workspace.activeLeaf && this.app.workspace.activeLeaf.view;
       if (active && this.getDocumentKey(active, active.leaf) === session.sourceId) return active;
     } catch (_) {}
     return null;
@@ -1175,33 +1178,84 @@ class ReadAloudPlugin extends Plugin {
     const view = this.findSessionView(session);
     if (!view) return;
 
+    const norm = (s) =>
+      String(s || "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .toLowerCase()
+        .replace(/[.,;:!?]+$/, "");
+
     try {
       const editor = view.editor;
-      if (editor && typeof editor.setCursor === "function" && view.getMode?.() === "source") {
+      const viewState = view.getState ? view.getState() : null;
+      const isReadingMode = Boolean(viewState && viewState.source === false);
+      if (
+        editor &&
+        typeof editor.setCursor === "function" &&
+        !isReadingMode &&
+        view.contentEl?.querySelector(".cm-editor")
+      ) {
         const line = Math.max(0, chunk.line);
         editor.setCursor({ line, ch: 0 });
         editor.scrollIntoView({ from: { line, ch: 0 }, to: { line, ch: 0 } }, true);
         session.highlightedLine = line;
         session.highlightView = view;
+
+        let cmLine = null;
+        try {
+          const cm = editor.cm;
+          if (cm && cm.state && cm.domAtPos) {
+            const docLine = cm.state.doc.line(Math.min(line + 1, cm.state.doc.lines));
+            const info = cm.domAtPos(docLine.from);
+            let node = info && info.node;
+            if (node && node.nodeType === 3) node = node.parentElement;
+            cmLine = node && node.closest ? node.closest(".cm-line") : null;
+          }
+        } catch (_) {}
+        if (!cmLine) {
+          const cmLines = view.contentEl?.querySelectorAll(".cm-line");
+          cmLine = cmLines && cmLines[Math.min(line, cmLines.length - 1)];
+        }
+        if (cmLine) {
+          cmLine.classList.add("read-aloud-highlight-line");
+          session.highlightedEl = cmLine;
+        }
         return;
       }
 
-      const root = view.contentEl?.querySelector(".markdown-rendered") || view.contentEl;
+      const root =
+        view.contentEl?.querySelector(".markdown-preview-view") ||
+        view.contentEl?.querySelector(".markdown-rendered") ||
+        view.contentEl;
       if (!root) return;
       const blocks = Array.from(
-        root.querySelectorAll("p, li, h1, h2, h3, h4, h5, h6, blockquote")
-      );
-      const target = String(chunk.text || "")
-        .replace(/\s+/g, " ")
-        .trim()
-        .slice(0, 50);
-      let el = blocks.find(
-        (b) => target && (b.textContent || "").replace(/\s+/g, " ").includes(target)
-      );
-      if (!el) {
-        const prose = blocks.filter((b) => (b.textContent || "").trim());
-        el = prose[Math.min(chunk.line, prose.length - 1)];
+        root.querySelectorAll("p, li, h1, h2, h3, h4, h5, h6, blockquote, td, th")
+      ).filter((b) => norm(b.textContent).length > 0);
+      if (!blocks.length) return;
+
+      const needle = norm(chunk.source || chunk.text);
+      let el = null;
+      for (const len of [60, 40, 25, 15]) {
+        if (needle.length < len) continue;
+        const prefix = needle.slice(0, len);
+        el = blocks.find((b) => norm(b.textContent).includes(prefix));
+        if (el) break;
       }
+      if (!el && needle.length >= 8) {
+        const words = new Set(needle.split(/\s+/).filter((w) => w.length > 3));
+        let best = 0;
+        let bestScore = 0;
+        blocks.forEach((b, idx) => {
+          let score = 0;
+          for (const w of norm(b.textContent).split(/\s+/)) if (words.has(w)) score++;
+          if (score > bestScore) {
+            bestScore = score;
+            best = idx;
+          }
+        });
+        if (bestScore > 0) el = blocks[best];
+      }
+      if (!el) el = blocks[Math.min(chunk.line, blocks.length - 1)];
       if (el) {
         el.classList.add("read-aloud-highlight-line");
         el.scrollIntoView({ block: "center", behavior: "smooth" });
