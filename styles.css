@@ -173,9 +173,10 @@
 }
 
 /* Active line while reading aloud */
-.read-aloud-highlight-line {
-  background-color: var(--text-selection, rgba(125, 155, 255, 0.22));
-  box-shadow: inset 2px 0 0 var(--interactive-accent, #7c8cff);
+.read-aloud-highlight-line,
+.cm-line.read-aloud-highlight-line {
+  background-color: var(--text-selection, rgba(125, 155, 255, 0.22)) !important;
+  box-shadow: inset 2px 0 0 var(--interactive-accent, #7c8cff) !important;
   border-radius: 3px;
   transition: background-color 120ms ease, box-shadow 120ms ease;
 }

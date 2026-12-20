@@ -1187,14 +1187,9 @@ class ReadAloudPlugin extends Plugin {
 
     try {
       const editor = view.editor;
-      const viewState = view.getState ? view.getState() : null;
-      const isReadingMode = Boolean(viewState && viewState.source === false);
-      if (
-        editor &&
-        typeof editor.setCursor === "function" &&
-        !isReadingMode &&
-        view.contentEl?.querySelector(".cm-editor")
-      ) {
+      const cmEditor = view.contentEl?.querySelector(".cm-editor");
+      const cmVisible = Boolean(cmEditor && cmEditor.getBoundingClientRect().height > 0);
+      if (editor && typeof editor.setCursor === "function" && cmVisible) {
         const line = Math.max(0, chunk.line);
         editor.setCursor({ line, ch: 0 });
         editor.scrollIntoView({ from: { line, ch: 0 }, to: { line, ch: 0 } }, true);
