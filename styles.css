@@ -172,6 +172,14 @@
   pointer-events: none;
 }
 
+/* Active line while reading aloud */
+.read-aloud-highlight-line {
+  background-color: var(--text-selection, rgba(125, 155, 255, 0.22));
+  box-shadow: inset 2px 0 0 var(--interactive-accent, #7c8cff);
+  border-radius: 3px;
+  transition: background-color 120ms ease, box-shadow 120ms ease;
+}
+
 /* Settings status badge */
 .read-aloud-status-row {
   font-size: var(--font-ui-small);

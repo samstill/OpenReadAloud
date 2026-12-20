@@ -81,6 +81,7 @@ const DEFAULT_SETTINGS = {
   autoStartServer: true,
   autoFallbackToWebSpeech: true,
   showSelectionPill: true,
+  highlightCurrentLine: true,
 };
 
 /**
@@ -226,6 +227,50 @@ function splitIntoSpeechChunks(text, maxChars = 210) {
   return merged;
 }
 
+/**
+ * Build speech chunks that remember the source line, so the active line can be highlighted
+ * while it is being spoken. Only used for documents; other sources keep plain chunks.
+ */
+function splitIntoSpeechChunksWithLines(
+  rawText,
+  { skipNonProseBlocks = true, maxChars = 210 } = {}
+) {
+  if (!rawText) return [];
+  const lines = String(rawText).replace(/\r\n/g, "\n").split("\n");
+  const out = [];
+  let inFence = false;
+  let inFrontmatter = false;
+
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i];
+    if (i === 0 && /^\s*---\s*$/.test(raw)) {
+      inFrontmatter = true;
+      continue;
+    }
+    if (inFrontmatter) {
+      if (/^\s*---\s*$/.test(raw)) inFrontmatter = false;
+      continue;
+    }
+    if (/^\s*(```|~~~)/.test(raw)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    if (skipNonProseBlocks && (/^\s*\|/.test(raw) || /^\s*\$\$/.test(raw))) continue;
+
+    const cleaned = cleanTextForSpeech(raw, {
+      isMarkdown: true,
+      skipNonProseBlocks: false,
+    }).trim();
+    if (!cleaned) continue;
+
+    for (const part of splitIntoSpeechChunks(cleaned, maxChars)) {
+      out.push({ text: part, line: i });
+    }
+  }
+  return out;
+}
+
 class ReadAloudPlugin extends Plugin {
   async onload() {
     await this.loadSettings();
@@ -283,6 +328,29 @@ class ReadAloudPlugin extends Plugin {
       id: "toggle-skip-non-prose",
       name: "Toggle skip tables, charts, and code blocks",
       callback: () => this.toggleSkipNonProseBlocks(),
+    });
+
+    this.addCommand({
+      id: "toggle-line-highlight",
+      name: "Toggle read-aloud line highlighting",
+      callback: async () => {
+        this.settings.highlightCurrentLine = !this.settings.highlightCurrentLine;
+        await this.saveSettings();
+        if (!this.settings.highlightCurrentLine && this.activeSession) {
+          this.clearLineHighlight(this.activeSession);
+        }
+        new Notice(
+          this.settings.highlightCurrentLine
+            ? "Read Aloud: line highlighting on"
+            : "Read Aloud: line highlighting off"
+        );
+      },
+    });
+
+    this.addCommand({
+      id: "one-click-setup",
+      name: "One-click setup (install uv, download model)",
+      callback: () => this.oneClickSetup(),
     });
 
     // 2. Editor context menu for selections
@@ -1069,11 +1137,185 @@ class ReadAloudPlugin extends Plugin {
   // 5. Pipelined Local TTS Playback (Zero-Gap Prefetch Queue)
   // =========================================================================
 
+  // =========================================================================
+  // Line highlighting while reading
+  // =========================================================================
+
+  findSessionView(session) {
+    if (!session || !session.sourceId) return null;
+    try {
+      const views = this.app.workspace.getViewsOfType
+        ? this.app.workspace.getViewsOfType("markdown")
+        : [];
+      for (const view of views) {
+        if (this.getDocumentKey(view, view.leaf) === session.sourceId) return view;
+      }
+      const active = this.app.workspace.getActiveViewOfType(MarkdownView);
+      if (active && this.getDocumentKey(active, active.leaf) === session.sourceId) return active;
+    } catch (_) {}
+    return null;
+  }
+
+  clearLineHighlight(session) {
+    if (!session) return;
+    try {
+      if (session.highlightedEl) {
+        session.highlightedEl.classList.remove("read-aloud-highlight-line");
+      }
+    } catch (_) {}
+    session.highlightedEl = null;
+    session.highlightedLine = null;
+    session.highlightView = null;
+  }
+
+  updateLineHighlight(chunk, session) {
+    if (!this.settings.highlightCurrentLine || !chunk || chunk.line == null || !session) return;
+    this.clearLineHighlight(session);
+
+    const view = this.findSessionView(session);
+    if (!view) return;
+
+    try {
+      const editor = view.editor;
+      if (editor && typeof editor.setCursor === "function" && view.getMode?.() === "source") {
+        const line = Math.max(0, chunk.line);
+        editor.setCursor({ line, ch: 0 });
+        editor.scrollIntoView({ from: { line, ch: 0 }, to: { line, ch: 0 } }, true);
+        session.highlightedLine = line;
+        session.highlightView = view;
+        return;
+      }
+
+      const root = view.contentEl?.querySelector(".markdown-rendered") || view.contentEl;
+      if (!root) return;
+      const blocks = Array.from(
+        root.querySelectorAll("p, li, h1, h2, h3, h4, h5, h6, blockquote")
+      );
+      const target = String(chunk.text || "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 50);
+      let el = blocks.find(
+        (b) => target && (b.textContent || "").replace(/\s+/g, " ").includes(target)
+      );
+      if (!el) {
+        const prose = blocks.filter((b) => (b.textContent || "").trim());
+        el = prose[Math.min(chunk.line, prose.length - 1)];
+      }
+      if (el) {
+        el.classList.add("read-aloud-highlight-line");
+        el.scrollIntoView({ block: "center", behavior: "smooth" });
+        session.highlightedEl = el;
+      }
+    } catch (_) {}
+  }
+
+  // =========================================================================
+  // One-click local setup (uv + model download)
+  // =========================================================================
+
+  getUvBin() {
+    if (!nodeFs || !nodePath) return "uv";
+    const home = process.env.HOME || "";
+    const candidates = ["/usr/bin/uv", nodePath.join(home, ".local/bin/uv")];
+    for (const p of candidates) {
+      try {
+        if (nodeFs.existsSync(p)) return p;
+      } catch (_) {}
+    }
+    return "uv";
+  }
+
+  async oneClickSetup() {
+    if (!childProcess || !nodeFs || !nodePath) {
+      new Notice("One-click setup requires Obsidian Desktop.", 6000);
+      return;
+    }
+
+    const scriptPath = this.getPluginScriptPath("tts-server.py");
+    if (!scriptPath || !nodeFs.existsSync(scriptPath)) {
+      new Notice("Missing tts-server.py — reinstall the plugin files first.", 7000);
+      return;
+    }
+
+    for (const f of ["tts-server.py", "start-tts.sh"]) {
+      try {
+        const p = this.getPluginScriptPath(f);
+        if (p && nodeFs.existsSync(p)) nodeFs.chmodSync(p, 0o755);
+      } catch (_) {}
+    }
+
+    const uvBin = this.getUvBin();
+    const hasUv = await new Promise((resolve) => {
+      try {
+        childProcess.execFile(uvBin, ["--version"], (err) => resolve(!err));
+      } catch (_) {
+        resolve(false);
+      }
+    });
+
+    if (!hasUv) {
+      new Notice("uv not found — installing it now...", 5000);
+      const ok = await new Promise((resolve) => {
+        try {
+          const sh = childProcess.spawn(
+            "sh",
+            ["-c", "curl -LsSf https://astral.sh/uv/install.sh | sh"],
+            { stdio: "ignore" }
+          );
+          sh.on("exit", (code) => resolve(code === 0));
+          sh.on("error", () => resolve(false));
+        } catch (_) {
+          resolve(false);
+        }
+      });
+      if (!ok) {
+        new Notice("Could not install uv. See https://docs.astral.sh/uv/ then retry.", 8000);
+        return;
+      }
+    }
+
+    const backend = this.isLocalServerEngine() ? this.settings.engine : "phonon";
+    const health = await this.getServerHealth();
+    if (health && health.backend === backend) {
+      new Notice(
+        `Setup complete — ${backend} model "${
+          health.model || "ready"
+        }" is already downloaded and running.`,
+        7000
+      );
+      return;
+    }
+    if (health) this.stopManagedServer();
+
+    new Notice(
+      `Downloading/verifying the ${backend} model — first run can take 1–2 minutes.`,
+      7000
+    );
+    try {
+      await this.ensureServerRunning({ silent: true, forceRestart: true });
+      const info = await this.getServerHealth();
+      if (info) {
+        new Notice(
+          `Setup complete — ${info.backend || backend} model "${
+            info.model || "ready"
+          }" is ready to use.`,
+          8000
+        );
+      } else {
+        new Notice("Setup finished but the server did not report ready. Check plugin settings.", 8000);
+      }
+    } catch (err) {
+      new Notice(`Setup failed: ${err?.message || err}`, 8000);
+    }
+  }
+
   stopPlayback() {
     if (this.activeSession) {
       const s = this.activeSession;
       this.activeSession = null;
       s.cancelled = true;
+      this.clearLineHighlight(s);
       try {
         s.abortController.abort();
       } catch (_) {}
@@ -1125,7 +1367,13 @@ class ReadAloudPlugin extends Plugin {
       isMarkdown,
       skipNonProseBlocks: this.settings.skipNonProseBlocks,
     });
-    const chunks = splitIntoSpeechChunks(cleaned, 210);
+    const useLineHighlight =
+      sourceType === "document" && this.settings.highlightCurrentLine && Boolean(nodeFs);
+    const chunks = useLineHighlight
+      ? splitIntoSpeechChunksWithLines(text, {
+          skipNonProseBlocks: this.settings.skipNonProseBlocks,
+        })
+      : splitIntoSpeechChunks(cleaned, 210).map((t) => ({ text: t, line: null }));
     if (chunks.length === 0) {
       new Notice("Nothing readable to say.");
       return;
@@ -1140,6 +1388,9 @@ class ReadAloudPlugin extends Plugin {
       abortController: new AbortController(),
       audioEl: null,
       objectUrls: new Set(),
+      highlightedEl: null,
+      highlightedLine: null,
+      highlightView: null,
     };
     this.activeSession = session;
     this.syncButtonStates();
@@ -1213,7 +1464,7 @@ class ReadAloudPlugin extends Plugin {
           continue;
         }
         const idx = nextSynthIndex++;
-        const p = this.synthesizeChunk(chunks[idx], session);
+        const p = this.synthesizeChunk(chunks[idx].text, session);
         audioPromises[idx] = p;
         try {
           await p;
@@ -1230,7 +1481,7 @@ class ReadAloudPlugin extends Plugin {
       currentPlayIndex = i;
 
       if (!audioPromises[i]) {
-        audioPromises[i] = this.synthesizeChunk(chunks[i], session);
+        audioPromises[i] = this.synthesizeChunk(chunks[i].text, session);
       }
 
       const objectUrl = await audioPromises[i];
@@ -1241,6 +1492,7 @@ class ReadAloudPlugin extends Plugin {
         this.syncButtonStates();
       }
 
+      this.updateLineHighlight(chunks[i], session);
       await this.playAudioUrl(objectUrl, session);
       session.objectUrls.delete(objectUrl);
       try {
@@ -1338,10 +1590,12 @@ class ReadAloudPlugin extends Plugin {
     const synth = window.speechSynthesis;
     synth.cancel();
 
-    for (const chunk of chunks) {
+    for (let i = 0; i < chunks.length; i++) {
       if (session.cancelled) break;
+      const chunk = chunks[i];
+      this.updateLineHighlight(chunk, session);
       await new Promise((resolve, reject) => {
-        const utter = new SpeechSynthesisUtterance(chunk);
+        const utter = new SpeechSynthesisUtterance(chunk.text || chunk);
         utter.rate = Math.max(0.5, Math.min(2.0, Number(this.settings.speed) || 1.0));
         utter.onstart = () => {
           if (!session.cancelled && session.state !== "playing") {
@@ -1443,14 +1697,16 @@ class ReadAloudPlugin extends Plugin {
     );
 
     this.serverStartingPromise = new Promise((resolve, reject) => {
+      const home = process.env.HOME || "";
       const env = Object.assign({}, process.env, {
+        PATH: `${home}/.local/bin:${process.env.PATH || ""}`,
         TTS_BACKEND: backend,
         TTS_PORT: String(port),
         TTS_MODEL: phononModel,
         KOKORO_VARIANT: variant,
       });
 
-      const uvBin = nodeFs.existsSync("/usr/bin/uv") ? "/usr/bin/uv" : "uv";
+      const uvBin = this.getUvBin();
       const proc = childProcess.spawn(uvBin, uvArgs, {
         env,
         stdio: ["ignore", "pipe", "pipe"],
@@ -1663,6 +1919,37 @@ class ReadAloudSettingTab extends PluginSettingTab {
         tg.setValue(this.plugin.settings.autoStartServer).onChange(async (val) => {
           this.plugin.settings.autoStartServer = val;
           await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Highlight line being read")
+      .setDesc("Keeps the current line visible and highlighted while reading a note.")
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.highlightCurrentLine).onChange(async (val) => {
+          this.plugin.settings.highlightCurrentLine = val;
+          await this.plugin.saveSettings();
+          if (!val && this.plugin.activeSession) {
+            this.plugin.clearLineHighlight(this.plugin.activeSession);
+          }
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("One-click local setup")
+      .setDesc(
+        "Installs uv if missing, makes the server scripts executable, and downloads the selected model. Internet needed on first run."
+      )
+      .addButton((btn) =>
+        btn.setButtonText("Download model & set up").onClick(async () => {
+          btn.setDisabled(true);
+          btn.setButtonText("Setting up...");
+          try {
+            await this.plugin.oneClickSetup();
+          } finally {
+            btn.setDisabled(false);
+            btn.setButtonText("Download model & set up");
+          }
         })
       );
 

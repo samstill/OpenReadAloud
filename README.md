@@ -16,6 +16,8 @@ A speaker button sits in every note's header, a floating pill follows your selec
 - **Copilot integration** — read-aloud buttons injected into Copilot chat responses, with tables, code blocks, and source chips excluded from speech.
 - **Local TTS server** — an OpenAI-compatible HTTP server (`http://127.0.0.1:8880`) supporting Phonon, Supertonic and Kokoro voices.
 - **Managed auto-start** — Obsidian Desktop launches and monitors the server for you; Web Speech is used as a fallback if the local engine fails.
+- **Live line highlighting** — the line or rendered block currently being spoken is highlighted and scrolled into view while a note is read aloud.
+- **One-click local setup** — a settings button and command that install `uv` if missing, make the server scripts executable, and download/verify the selected model.
 - **Clean speech text** — strips frontmatter, comments, fenced code, tables and other non-prose blocks before synthesis.
 
 ## Requirements
@@ -48,9 +50,16 @@ Search for **Read Aloud AI** in **Settings → Community plugins → Browse**, i
 
 > **Important for community installs:** Obsidian only downloads the three standard release assets. The Python server script is not downloaded automatically. Copy `tts-server.py` into the plugin folder manually to use Phonon/Supertonic/Kokoro, or select **Web Speech** in settings for zero setup. The plugin detects a missing script and falls back to Web Speech rather than erroring.
 
-## First run
+## First run (one-click setup)
 
-With `autoStartServer` enabled, the first start can take 30–90 seconds while `uv` installs dependencies and downloads the model (the plugin waits up to five minutes). Check readiness with:
+Open **Settings → Read Aloud AI** and click **Download model & set up**. It will:
+
+1. Check for `uv` and install it via the official installer if missing.
+2. Make `tts-server.py` and `start-tts.sh` executable.
+3. Start the local server for the selected engine, which downloads and caches the model (first run takes 1–2 minutes).
+4. Report the ready backend and model when the health check passes.
+
+You can also run **Read Aloud AI: One-click setup (install uv, download model)** from the command palette. With `autoStartServer` enabled, normal playback starts the server automatically too. Check readiness with:
 
 ```bash
 curl http://127.0.0.1:8880/health
@@ -67,6 +76,8 @@ curl http://127.0.0.1:8880/health
   - `Read Aloud AI: Read aloud selection`
   - `Read Aloud AI: Stop reading aloud`
   - `Read Aloud AI: Toggle skip tables, charts, and code blocks`
+  - `Read Aloud AI: Toggle read-aloud line highlighting`
+  - `Read Aloud AI: One-click setup (install uv, download model)`
 
 ## Settings
 
@@ -82,6 +93,7 @@ curl http://127.0.0.1:8880/health
 | Auto-start server | on | Launch the local server with Obsidian |
 | Web Speech fallback | on | Use browser TTS if the server is unavailable |
 | Selection pill | on | Show the floating selection control |
+| Highlight current line | on | Highlight and scroll to the line/block being spoken |
 
 Voices by engine: Phonon (12 voices, e.g. `Zoey`, `Juniper`), Supertonic (`F1`–`F5`, `M1`–`M5`), Kokoro (`af_heart`, etc.).
 
