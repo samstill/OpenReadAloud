@@ -16,6 +16,8 @@ try {
 }
 
 const ICON_SPEAKER = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>`;
+const ICON_PAUSE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"></rect><rect x="14" y="4" width="4" height="16" rx="1"></rect></svg>`;
+const ICON_PLAY = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>`;
 const ICON_STOP = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"></rect></svg>`;
 const ICON_SKIP_OFF = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><line x1="3" y1="10" x2="21" y2="10"></line><line x1="9" y1="10" x2="9" y2="20"></line></svg>`;
 const ICON_SKIP_ON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><line x1="3" y1="10" x2="21" y2="10"></line><line x1="9" y1="10" x2="9" y2="20"></line><line x1="2" y1="2" x2="22" y2="22"></line></svg>`;
@@ -62,15 +64,75 @@ const KOKORO_VOICES = [
   { id: "bm_lewis", label: "Lewis (UK Male - Crisp)" },
 ];
 
+const CLOUD_TTS_VOICES = [
+  { id: "coral", label: "Coral (Warm, Natural)" },
+  { id: "alloy", label: "Alloy (Balanced, Neutral)" },
+  { id: "ash", label: "Ash (Clear, Conversational)" },
+  { id: "ballad", label: "Ballad (Smooth, Story)" },
+  { id: "echo", label: "Echo (Crisp, Calm)" },
+  { id: "fable", label: "Fable (Expressive)" },
+  { id: "nova", label: "Nova (Bright, Clear)" },
+  { id: "onyx", label: "Onyx (Deep, Steady)" },
+  { id: "sage", label: "Sage (Calm, Study)" },
+  { id: "shimmer", label: "Shimmer (Soft, Light)" },
+  { id: "verse", label: "Verse (Expressive, Clear)" },
+];
+
+const DEFAULT_CLOUD_TTS_INSTRUCTIONS =
+  "Read clearly and naturally at a steady study pace. Interpret tables, numbers, symbols, and abbreviations as natural spoken English. Never read markdown symbols like pipes, hashes, asterisks, or backticks aloud.";
+
+const DEFAULT_CONTEXT_SYSTEM_PROMPT =
+  "You are a speech scriptwriter preparing Markdown content for a text-to-speech voice. Rewrite the input into concise, natural spoken English. Never say markdown characters such as 'pipe', 'vertical bar', 'dash', 'asterisk', 'hash', or 'backtick'. For tables, smoothly explain the rows and relationships using column names in plain sentences. For code or formulas, give a brief plain-English summary unless exact terms matter. Preserve all facts and numbers accurately. Output ONLY the final words to be spoken, with no preamble, quotes, or markdown.";
+
+const CONTEXT_PROVIDER_PRESETS = {
+  ifm: {
+    label: "IFM Cloud (K2-Horizon-375B-A23B — Free, Fast)",
+    endpoint: "https://api.ifm.ai/v1/chat/completions",
+    model: "IFM/K2-Horizon-375B-A23B",
+    requiresKey: true,
+  },
+  ollama: {
+    label: "Local Ollama (qwen3:1.7b — Recommended for 8GB RAM)",
+    endpoint: "http://127.0.0.1:11434/v1/chat/completions",
+    model: "qwen3:1.7b",
+    requiresKey: false,
+  },
+  openai: {
+    label: "OpenAI (gpt-4o-mini)",
+    endpoint: "https://api.openai.com/v1/chat/completions",
+    model: "gpt-4o-mini",
+    requiresKey: true,
+  },
+  gemini: {
+    label: "Google Gemini (gemini-2.5-flash)",
+    endpoint: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+    model: "gemini-2.5-flash",
+    requiresKey: true,
+  },
+  groq: {
+    label: "Groq (llama-3.1-8b-instant — Ultra-Fast)",
+    endpoint: "https://api.groq.com/openai/v1/chat/completions",
+    model: "llama-3.1-8b-instant",
+    requiresKey: true,
+  },
+  custom: {
+    label: "Custom OpenAI-compatible Endpoint",
+    endpoint: "",
+    model: "",
+    requiresKey: false,
+  },
+};
+
 const DEFAULT_VOICE_BY_ENGINE = {
   phonon: "Zoey",
   supertonic: "F1",
   kokoro: "af_heart",
+  cloud: "coral",
   webspeech: "",
 };
 
 const DEFAULT_SETTINGS = {
-  engine: "phonon", // "phonon" | "supertonic" | "kokoro" | "webspeech"
+  engine: "phonon", // "phonon" | "supertonic" | "kokoro" | "cloud" | "webspeech"
   ttsEndpoint: "http://127.0.0.1:8880/v1/audio/speech",
   phononModel: "hf://gradium/phonon-31m-en",
   kokoroVariant: "int8", // "int8" | "fp32"
@@ -83,7 +145,263 @@ const DEFAULT_SETTINGS = {
   showSelectionPill: true,
   highlightCurrentLine: true,
   highlightCurrentWord: true,
+  // Cloud TTS (OpenAI-compatible / realtime audio models like gpt-4o-mini-tts)
+  cloudTtsEndpoint: "https://api.openai.com/v1/audio/speech",
+  cloudTtsApiKey: "",
+  cloudTtsModel: "gpt-4o-mini-tts",
+  cloudTtsVoice: "coral",
+  cloudTtsFormat: "mp3", // "mp3" | "wav"
+  cloudTtsInstructions: DEFAULT_CLOUD_TTS_INSTRUCTIONS,
+  // Context-aware reading (turns tables/structured blocks into natural speech)
+  contextMode: "off", // "off" | "tables" | "full"
+  contextProvider: "ollama", // "ollama" | "openai" | "gemini" | "groq" | "custom"
+  contextEndpoint: "http://127.0.0.1:11434/v1/chat/completions",
+  contextApiKey: "",
+  contextModel: "qwen3:1.7b",
+  contextSystemPrompt: DEFAULT_CONTEXT_SYSTEM_PROMPT,
+  contextIncludeCodeAndMath: false,
 };
+
+function isTableSeparatorLine(line) {
+  return /^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/.test(line) && line.includes("-");
+}
+
+function splitTableRowCells(line) {
+  let trimmed = String(line || "").trim();
+  if (trimmed.startsWith("|")) trimmed = trimmed.slice(1);
+  if (trimmed.endsWith("|")) trimmed = trimmed.slice(0, -1);
+  return trimmed.split("|").map((c) => c.trim());
+}
+
+/**
+ * Deterministic fallback that turns a Markdown table into natural spoken sentences
+ * without ever reading pipes, dashes, or alignment colons aloud.
+ */
+function formatMarkdownTableForSpeech(tableText) {
+  const lines = String(tableText || "")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length < 2) return "";
+
+  const headers = splitTableRowCells(lines[0]).map((h) =>
+    cleanTextForSpeech(h, { isMarkdown: true, skipNonProseBlocks: false }).replace(/\.$/, "").trim()
+  );
+  let bodyStart = 1;
+  if (isTableSeparatorLine(lines[1])) {
+    bodyStart = 2;
+  }
+  const rows = lines.slice(bodyStart).filter((l) => l.includes("|") && !isTableSeparatorLine(l));
+  if (rows.length === 0) {
+    const hList = headers.filter(Boolean).join(", ");
+    return hList ? `Table with columns: ${hList}.` : "";
+  }
+
+  const parts = [];
+  const namedHeaders = headers.filter(Boolean);
+  if (namedHeaders.length > 0) {
+    parts.push(`Table comparing ${namedHeaders.join(", ")}.`);
+  }
+
+  for (const rowLine of rows) {
+    const cells = splitTableRowCells(rowLine).map((c) =>
+      cleanTextForSpeech(c, { isMarkdown: true, skipNonProseBlocks: false }).replace(/\.$/, "").trim()
+    );
+    const pairs = [];
+    for (let c = 0; c < cells.length; c++) {
+      const val = cells[c];
+      if (!val || val === "-" || val === "—") continue;
+      const col = headers[c];
+      if (col && c === 0) {
+        pairs.push(val);
+      } else if (col) {
+        pairs.push(`${col}: ${val}`);
+      } else {
+        pairs.push(val);
+      }
+    }
+    if (pairs.length > 0) {
+      parts.push(`${pairs.join(", ")}.`);
+    }
+  }
+  return parts.join(" ");
+}
+
+function hashShortString(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(36);
+}
+
+/**
+ * Convert common inline LaTeX formulas, conditional-probability pipes, and technical
+ * operators/symbols into natural spoken English with zero latency.
+ */
+function normalizeInlineMathAndSymbols(text) {
+  if (!text) return "";
+  let s = String(text);
+
+  // Convert Unicode superscripts BEFORE NFKC (so 𝑛² becomes "n squared" instead of "n2")
+  s = s.replace(/²/g, " squared ");
+  s = s.replace(/³/g, " cubed ");
+  s = s.replace(/([a-zA-Z0-9\u{1D400}-\u{1D7FF}])ⁿ/gu, "$1 to the power of n");
+  const supMap = { "⁰": "0", "¹": "1", "⁴": "4", "⁵": "5", "⁶": "6", "⁷": "7", "⁸": "8", "⁹": "9" };
+  s = s.replace(/([⁰¹⁴⁵⁶⁷⁸⁹]+)/g, (_, digits) => {
+    const plain = digits.split("").map((d) => supMap[d] || d).join("");
+    return ` to the power of ${plain} `;
+  });
+
+  // Normalize Unicode mathematical italic/bold/script alphanumerics (e.g. 𝑂(𝑛) -> O(n))
+  // so Kokoro/espeak-ng never misreads them as garbage like "euros".
+  if (/[\u{1D400}-\u{1D7FF}]/u.test(s)) {
+    s = s.replace(/[\u{1D400}-\u{1D7FF}]+/gu, (m) => m.normalize("NFKC"));
+  }
+
+  // Clean inline LaTeX $...$ (avoid matching currency like "$50 and $60")
+  s = s.replace(/\$([^$\n]+?)\$/g, (match, expr) => {
+    const trimmed = expr.trim();
+    if (!trimmed) return match;
+    if (/^\d+(?:\.\d+)?$/.test(trimmed)) return match;
+    return ` ${latexToSpoken(trimmed)} `;
+  });
+
+  // Asymptotic complexity notation (Big-O, Theta, Omega)
+  s = s.replace(/\bO\s*\(\s*([^)]+?)\s*\)/g, (_, inner) => `Big O of ${inner.trim()}`);
+  s = s.replace(/[Θθ]\s*\(\s*([^)]+?)\s*\)/g, (_, inner) => `Theta of ${inner.trim()}`);
+  s = s.replace(/Ω\s*\(\s*([^)]+?)\s*\)/g, (_, inner) => `Omega of ${inner.trim()}`);
+
+  // Conditional probability P(A|B) -> P of A given B
+  s = s.replace(/\b([PE])\s*\(\s*([^|)]+?)\s*\|\s*([^)]+?)\s*\)/g, "$1 of $2 given $3");
+  // Logical / bitwise operators
+  s = s.replace(/\|\|/g, " or ");
+  s = s.replace(/&&/g, " and ");
+  s = s.replace(/!==|!=/g, " not equal to ");
+  s = s.replace(/===/g, " strictly equals ");
+  s = s.replace(/==/g, " equals ");
+  s = s.replace(/<=/g, " less than or equal to ");
+  s = s.replace(/>=/g, " greater than or equal to ");
+  s = s.replace(/=>/g, " implies ");
+  s = s.replace(/->/g, " to ");
+  s = s.replace(/<-/g, " from ");
+  s = s.replace(/<->/g, " if and only if ");
+  // Common Unicode math / logic symbols
+  const symMap = [
+    [/∑/g, " sum "],
+    [/∫/g, " integral "],
+    [/√/g, " square root of "],
+    [/∞/g, " infinity "],
+    [/≠/g, " not equal to "],
+    [/≤/g, " less than or equal to "],
+    [/≥/g, " greater than or equal to "],
+    [/≈/g, " approximately "],
+    [/±/g, " plus or minus "],
+    [/×/g, " times "],
+    [/÷/g, " divided by "],
+    [/∈/g, " in "],
+    [/∉/g, " not in "],
+    [/∪/g, " union "],
+    [/∩/g, " intersection "],
+    [/⊆/g, " is a subset of "],
+    [/⊂/g, " is a proper subset of "],
+    [/∀/g, " for all "],
+    [/∃/g, " there exists "],
+    [/→/g, " to "],
+    [/⇒/g, " implies "],
+    [/⇔/g, " if and only if "],
+    [/↔/g, " corresponds to "],
+  ];
+  for (const [re, rep] of symMap) s = s.replace(re, rep);
+
+  return s;
+}
+
+function latexToSpoken(expr) {
+  let e = String(expr || "").trim();
+  // Common structural commands first
+  e = e.replace(/\\frac\s*\{([^{}]+)\}\s*\{([^{}]+)\}/g, "$1 over $2");
+  e = e.replace(/\\sqrt\s*\{([^{}]+)\}/g, "square root of $1");
+  e = e.replace(/\\text\s*\{([^{}]+)\}/g, "$1");
+  e = e.replace(/\\mathrm\s*\{([^{}]+)\}/g, "$1");
+  e = e.replace(/\\mathbf\s*\{([^{}]+)\}/g, "$1");
+  // Common LaTeX keywords
+  const texMap = [
+    [/\\sum\b/g, "sum"],
+    [/\\prod\b/g, "product"],
+    [/\\int\b/g, "integral"],
+    [/\\infty\b/g, "infinity"],
+    [/\\cdot\b|\\times\b/g, "times"],
+    [/\\div\b/g, "divided by"],
+    [/\\pm\b/g, "plus or minus"],
+    [/\\leq?\b/g, "less than or equal to"],
+    [/\\geq?\b/g, "greater than or equal to"],
+    [/\\neq?\b/g, "not equal to"],
+    [/\\approx\b/g, "approximately"],
+    [/\\equiv\b/g, "equivalent to"],
+    [/\\notin\b/g, "not in"],
+    [/\\in\b/g, "in"],
+    [/\\cup\b/g, "union"],
+    [/\\cap\b/g, "intersection"],
+    [/\\subseteq\b/g, "subset of"],
+    [/\\subset\b/g, "proper subset of"],
+    [/\\forall\b/g, "for all"],
+    [/\\exists\b/g, "there exists"],
+    [/\\to\b|\\rightarrow\b/g, "to"],
+    [/\\Rightarrow\b|\\implies\b/g, "implies"],
+    [/\\iff\b|\\Leftrightarrow\b/g, "if and only if"],
+    [/\\mid\b/g, "given"],
+    [/\\log\b/g, "log"],
+    [/\\ln\b/g, "natural log"],
+    [/\\sin\b/g, "sine"],
+    [/\\cos\b/g, "cosine"],
+    [/\\tan\b/g, "tangent"],
+    [/\\alpha\b/g, "alpha"],
+    [/\\beta\b/g, "beta"],
+    [/\\gamma\b/g, "gamma"],
+    [/\\delta\b/g, "delta"],
+    [/\\theta\b/g, "theta"],
+    [/\\lambda\b/g, "lambda"],
+    [/\\mu\b/g, "mu"],
+    [/\\sigma\b/g, "sigma"],
+    [/\\pi\b/g, "pi"],
+    [/\\Omega\b/g, "omega"],
+    [/\\Theta\b/g, "theta"],
+  ];
+  for (const [re, rep] of texMap) e = e.replace(re, rep);
+  // Exponents and subscripts
+  e = e.replace(/\^2\b/g, " squared");
+  e = e.replace(/\^3\b/g, " cubed");
+  e = e.replace(/\^\{([^{}]+)\}/g, " to the power of $1");
+  e = e.replace(/\^([a-zA-Z0-9]+)/g, " to the power of $1");
+  e = e.replace(/_\{([^{}]+)\}/g, " sub $1");
+  e = e.replace(/_([a-zA-Z0-9]+)/g, " sub $1");
+  // Strip remaining backslashes / braces
+  e = e.replace(/[{}]/g, " ").replace(/\\([a-zA-Z]+)/g, " $1 ");
+  return e.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Returns true when a prose line contains inline formulas, pipes (excluding Obsidian
+ * [[note|alias]] wikilinks), or dense technical operators that benefit from context-aware rewriting.
+ */
+function hasComplexInlineMarkup(rawLine) {
+  if (!rawLine) return false;
+  // Strip Obsidian [[target|alias]] wikilinks before checking for pipes/symbols
+  const s = String(rawLine).replace(/\[\[[^\]|]+\|([^\]]+)\]\]/g, "$1");
+  // Pipe outside wikilinks
+  if (s.includes("|")) return true;
+  // Inline LaTeX math $...$ (ignore simple currency like $50)
+  if (/\$(?!\s*\d+(?:\.\d+)?\s*\$)[^$\n]*[\\^_=+\-*/<>()a-zA-Z][^$\n]*\$/.test(s)) {
+    return true;
+  }
+  // Dense technical / math Unicode (including mathematical italic/bold letters like 𝑂(𝑛)) or multi-char operators
+  if (/[\u{1D400}-\u{1D7FF}⁰¹²³⁴⁵⁶⁷⁸⁹ⁿ∑∫√∞≠≤≥≈±×÷∈∉∪∩⊆⊂∀∃→⇒⇔↔ΘΩ]|=>|->|<-|&&|\|\||!=|<=|>=|::/u.test(s)) {
+    return true;
+  }
+  return false;
+}
 
 /**
  * Normalize Markdown or rendered response text into clean, natural-sounding speech text.
@@ -100,6 +418,13 @@ function cleanTextForSpeech(rawText, options = {}) {
     // Strip HTML comments & Obsidian %%comments%%
     text = text.replace(/<!--[\s\S]*?-->/g, "");
     text = text.replace(/%%[\s\S]*?%%/g, "");
+
+    // Always strip raw HTML media embeds (iframe, video, audio, embed, object)
+    text = text.replace(/<iframe\b[\s\S]*?<\/iframe>/gi, " ");
+    text = text.replace(/<video\b[\s\S]*?<\/video>/gi, " ");
+    text = text.replace(/<audio\b[\s\S]*?<\/audio>/gi, " ");
+    text = text.replace(/<object\b[\s\S]*?<\/object>/gi, " ");
+    text = text.replace(/<(?:iframe|video|audio|embed|source)\b[^>]*\/?>/gi, " ");
 
     if (skipNonProseBlocks) {
       // Skip fenced blocks (charts, mermaid, dataview, code blocks, etc.)
@@ -118,7 +443,16 @@ function cleanTextForSpeech(rawText, options = {}) {
       // Read fenced blocks cleanly without backtick markers
       text = text.replace(/```[\w-]*\n([\s\S]*?)```/g, "\n$1\n");
       text = text.replace(/!\[\[([^\]]+)\]\]/g, "");
-      text = text.replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1");
+      // Skip video/audio/YouTube/Vimeo markdown embeds even when skipNonProseBlocks is off
+      text = text.replace(
+        /!\[([^\]]*)\]\(([^)]+)\)/g,
+        (match, alt, url) =>
+          /\.(?:mp4|webm|mov|mkv|avi|m4v|mp3|wav|ogg|m4a|flac)(?:[?#]|$)|youtube\.com|youtu\.be|vimeo\.com/i.test(
+            url
+          )
+            ? ""
+            : alt
+      );
     }
 
     // Inline code backticks
@@ -139,8 +473,14 @@ function cleanTextForSpeech(rawText, options = {}) {
     text = text.replace(/^[ \t]*\d+\.[ \t]+/gm, "");
     // Horizontal rules
     text = text.replace(/^[ \t]*(?:[-*_]){3,}[ \t]*$/gm, "");
-    // Table separator rows & pipes (when skipNonProseBlocks is off)
+    // Table formatting (when skipNonProseBlocks is off) — avoid reading raw pipes
+    text = text.replace(
+      /^[ \t]*\|.*\|[ \t]*\n[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*(?:\n[ \t]*\|.*\|[ \t]*)*/gm,
+      (tableBlock) => `\n${formatMarkdownTableForSpeech(tableBlock)}\n`
+    );
     text = text.replace(/^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/gm, "");
+    // Convert inline math, conditional probability pipes, and math/code operators before stripping stray pipes
+    text = normalizeInlineMathAndSymbols(text);
     text = text.replace(/^[ \t]*\|[ \t]*/gm, "").replace(/[ \t]*\|[ \t]*$/gm, "");
     text = text.replace(/[ \t]*\|[ \t]*/g, ", ");
     // Bold / italic / strikethrough / highlight
@@ -234,13 +574,20 @@ function splitIntoSpeechChunks(text, maxChars = 210) {
  */
 function splitIntoSpeechChunksWithLines(
   rawText,
-  { skipNonProseBlocks = true, maxChars = 210 } = {}
+  {
+    skipNonProseBlocks = true,
+    maxChars = 210,
+    contextMode = "off",
+    contextIncludeCodeAndMath = false,
+  } = {}
 ) {
   if (!rawText) return [];
   const lines = String(rawText).replace(/\r\n/g, "\n").split("\n");
   const out = [];
-  let inFence = false;
   let inFrontmatter = false;
+
+  const smartTables = contextMode === "tables";
+  const wantStructured = smartTables && contextIncludeCodeAndMath;
 
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i];
@@ -252,12 +599,117 @@ function splitIntoSpeechChunksWithLines(
       if (/^\s*---\s*$/.test(raw)) inFrontmatter = false;
       continue;
     }
-    if (/^\s*(```|~~~)/.test(raw)) {
-      inFence = !inFence;
+
+    // Skip embedded HTML video/audio/iframe/object blocks (single-line or multi-line)
+    const embedOpen = raw.match(/^\s*<(iframe|video|audio|object|embed)\b/i);
+    if (embedOpen) {
+      const tag = embedOpen[1].toLowerCase();
+      if (tag !== "embed" && !new RegExp(`</${tag}>|\\/>\\s*$`, "i").test(raw)) {
+        const closeRe = new RegExp(`</${tag}>`, "i");
+        while (i + 1 < lines.length) {
+          i++;
+          if (closeRe.test(lines[i])) break;
+        }
+      }
       continue;
     }
-    if (inFence) continue;
-    if (skipNonProseBlocks && (/^\s*\|/.test(raw) || /^\s*\$\$/.test(raw))) continue;
+
+    // Skip standalone Obsidian media/video/image embed lines when skipping non-prose blocks
+    if (
+      skipNonProseBlocks &&
+      /^\s*(?:!\[\[[^\]]+\]\]|!\[[^\]]*\]\([^)]+\))\s*$/.test(raw)
+    ) {
+      continue;
+    }
+
+    // Fenced code / diagram blocks
+    if (/^\s*(```|~~~)/.test(raw)) {
+      const startLine = i;
+      const fenceLines = [raw];
+      i++;
+      while (i < lines.length && !/^\s*(```|~~~)/.test(lines[i])) {
+        fenceLines.push(lines[i]);
+        i++;
+      }
+      if (i < lines.length) fenceLines.push(lines[i]);
+      if (wantStructured) {
+        const block = fenceLines.join("\n").trim();
+        if (block) {
+          out.push({
+            text: "",
+            line: startLine,
+            source: block,
+            rawBlock: block,
+            blockKind: "code",
+            needsContextRewrite: true,
+          });
+        }
+      }
+      continue;
+    }
+
+    // Display math blocks $$...$$
+    if (/^\s*\$\$/.test(raw)) {
+      const startLine = i;
+      const mathLines = [raw];
+      if (!/^\s*\$\$[\s\S]+\$\$\s*$/.test(raw)) {
+        i++;
+        while (i < lines.length) {
+          mathLines.push(lines[i]);
+          if (/\$\$\s*$/.test(lines[i])) break;
+          i++;
+        }
+      }
+      if (wantStructured) {
+        const block = mathLines.join("\n").trim();
+        if (block) {
+          out.push({
+            text: "",
+            line: startLine,
+            source: block,
+            rawBlock: block,
+            blockKind: "math",
+            needsContextRewrite: true,
+          });
+        }
+      }
+      continue;
+    }
+
+    // Markdown tables (header + separator row + body rows)
+    if (
+      /^\s*\|.*\|\s*$/.test(raw) &&
+      i + 1 < lines.length &&
+      isTableSeparatorLine(lines[i + 1])
+    ) {
+      const startLine = i;
+      const tableLines = [raw, lines[i + 1]];
+      i += 2;
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) {
+        tableLines.push(lines[i]);
+        i++;
+      }
+      i--; // compensate for loop increment
+      const tableBlock = tableLines.join("\n");
+      if (smartTables) {
+        out.push({
+          text: formatMarkdownTableForSpeech(tableBlock),
+          line: startLine,
+          source: tableBlock,
+          rawBlock: tableBlock,
+          blockKind: "table",
+          needsContextRewrite: true,
+        });
+      } else if (!skipNonProseBlocks) {
+        const spokenTable = formatMarkdownTableForSpeech(tableBlock);
+        for (const part of splitIntoSpeechChunks(spokenTable, maxChars)) {
+          out.push({ text: part, line: startLine, source: spokenTable });
+        }
+      }
+      continue;
+    }
+
+    if (skipNonProseBlocks && !smartTables && /^\s*\|/.test(raw)) continue;
 
     const cleaned = cleanTextForSpeech(raw, {
       isMarkdown: true,
@@ -265,11 +717,87 @@ function splitIntoSpeechChunksWithLines(
     }).trim();
     if (!cleaned) continue;
 
-    for (const part of splitIntoSpeechChunks(cleaned, maxChars)) {
-      out.push({ text: part, line: i, source: cleaned });
+    if (smartTables && hasComplexInlineMarkup(raw)) {
+      out.push({
+        text: cleaned,
+        line: i,
+        source: cleaned,
+        rawBlock: raw.trim(),
+        blockKind: "inline",
+        needsContextRewrite: true,
+      });
+    } else {
+      for (const part of splitIntoSpeechChunks(cleaned, maxChars)) {
+        out.push({ text: part, line: i, source: cleaned });
+      }
     }
   }
   return out;
+}
+
+/**
+ * Split raw Markdown/text into ordered prose and structured-block chunks for
+ * non-document sources (e.g., Copilot replies or selections).
+ */
+/**
+ * Convert contiguous tab-separated rows (from highlighted HTML tables in Reading Mode
+ * or Copilot chat) into Markdown table syntax so both the context model and built-in
+ * table reader handle them cleanly.
+ */
+function convertTabTablesToMarkdown(rawText) {
+  const lines = String(rawText || "").replace(/\r\n/g, "\n").split("\n");
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].includes("\t")) {
+      const start = i;
+      while (i < lines.length && lines[i].includes("\t")) i++;
+      const block = lines.slice(start, i);
+      if (block.length >= 2) {
+        const rows = block.map((l) => l.split("\t").map((c) => c.trim()));
+        const colCount = Math.max(...rows.map((r) => r.length));
+        if (colCount >= 2) {
+          const padRow = (r) => {
+            const cells = r.slice();
+            while (cells.length < colCount) cells.push("");
+            return `| ${cells.join(" | ")} |`;
+          };
+          out.push(padRow(rows[0]));
+          out.push(`| ${Array(colCount).fill("---").join(" | ")} |`);
+          for (let r = 1; r < rows.length; r++) out.push(padRow(rows[r]));
+          i--;
+          continue;
+        }
+      }
+      for (const l of block) out.push(l);
+      i--;
+    } else {
+      out.push(lines[i]);
+    }
+  }
+  return out.join("\n");
+}
+
+function splitIntoSmartChunks(
+  rawText,
+  {
+    isMarkdown = true,
+    skipNonProseBlocks = true,
+    maxChars = 210,
+    contextMode = "off",
+    contextIncludeCodeAndMath = false,
+  } = {}
+) {
+  const normalized = isMarkdown ? convertTabTablesToMarkdown(rawText) : rawText;
+  if (!isMarkdown || contextMode !== "tables") {
+    const cleaned = cleanTextForSpeech(normalized, { isMarkdown, skipNonProseBlocks });
+    return splitIntoSpeechChunks(cleaned, maxChars).map((t) => ({ text: t, line: null }));
+  }
+  return splitIntoSpeechChunksWithLines(normalized, {
+    skipNonProseBlocks,
+    maxChars,
+    contextMode,
+    contextIncludeCodeAndMath,
+  }).map((c) => ({ ...c, line: null }));
 }
 
 class ReadAloudPlugin extends Plugin {
@@ -286,6 +814,7 @@ class ReadAloudPlugin extends Plugin {
     this.selectionPills = new WeakMap();
     this.trackedDocs = new Set();
     this.idCounter = 0;
+    this.contextCache = new Map();
 
     // 1. Register commands
     this.addCommand({
@@ -502,23 +1031,8 @@ class ReadAloudPlugin extends Plugin {
       const docId = this.getDocumentKey(view, leaf);
       const modeToggle = this.findViewModeToggle(viewActions);
 
-      let skipBtn = viewActions.querySelector(".read-aloud-skip-btn");
-      if (!skipBtn) {
-        skipBtn = container.ownerDocument.createElement("button");
-        skipBtn.type = "button";
-        skipBtn.className = "clickable-icon view-action read-aloud-skip-btn";
-        skipBtn.setAttribute("data-tooltip-position", "bottom");
-        skipBtn.addEventListener("click", (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          this.toggleSkipNonProseBlocks();
-        });
-        if (modeToggle) {
-          modeToggle.insertAdjacentElement("beforebegin", skipBtn);
-        } else {
-          viewActions.prepend(skipBtn);
-        }
-      }
+      // Remove any legacy skip-tables icon from the document header
+      viewActions.querySelectorAll(".read-aloud-skip-btn").forEach((el) => el.remove());
 
       let btn = viewActions.querySelector(".read-aloud-doc-btn");
 
@@ -574,7 +1088,11 @@ class ReadAloudPlugin extends Plugin {
   async toggleDocumentReadAloud(view, leaf = null) {
     const sourceId = this.getDocumentKey(view, leaf || view.leaf);
     if (this.isSessionActive("document", sourceId)) {
-      this.stopPlayback();
+      if (this.activeSession.state === "loading") {
+        this.stopPlayback();
+      } else {
+        this.togglePause(this.activeSession);
+      }
       return;
     }
 
@@ -818,7 +1336,11 @@ class ReadAloudPlugin extends Plugin {
   async toggleCopilotReadAloud(readBtn) {
     const sourceId = readBtn.getAttribute("data-read-aloud-source") || "copilot";
     if (this.isSessionActive("copilot", sourceId)) {
-      this.stopPlayback();
+      if (this.activeSession.state === "loading") {
+        this.stopPlayback();
+      } else {
+        this.togglePause(this.activeSession);
+      }
       return;
     }
 
@@ -833,7 +1355,7 @@ class ReadAloudPlugin extends Plugin {
       text,
       sourceType: "copilot",
       sourceId,
-      isMarkdown: false,
+      isMarkdown: true,
     });
   }
 
@@ -891,7 +1413,7 @@ class ReadAloudPlugin extends Plugin {
       if (this.settings.skipNonProseBlocks) {
         clone
           .querySelectorAll(
-            'table, pre, .mermaid, .block-language-mermaid, .block-language-chart, .block-language-dataview, .block-language-dataviewjs, .charts-plugin-container, .excalidraw-svg, .math-block, mjx-container[display="true"], canvas, img, iframe'
+            'table, pre, .mermaid, .block-language-mermaid, .block-language-chart, .block-language-dataview, .block-language-dataviewjs, .charts-plugin-container, .excalidraw-svg, .math-block, mjx-container[display="true"], canvas, img, iframe, video, audio, embed, object'
           )
           .forEach((n) => n.remove());
       } else {
@@ -1155,10 +1677,19 @@ class ReadAloudPlugin extends Plugin {
 
         btn.classList.toggle("is-loading", isMatch && active.state === "loading");
         btn.classList.toggle("is-playing", isMatch && active.state === "playing");
+        btn.classList.toggle("is-paused", isMatch && active.state === "paused");
 
         if (isMatch) {
-          btn.innerHTML = ICON_STOP;
-          btn.setAttribute("aria-label", "Stop reading aloud");
+          if (active.state === "paused") {
+            btn.innerHTML = ICON_PLAY;
+            btn.setAttribute("aria-label", "Resume reading aloud");
+          } else if (active.state === "playing") {
+            btn.innerHTML = ICON_PAUSE;
+            btn.setAttribute("aria-label", "Pause reading aloud");
+          } else {
+            btn.innerHTML = ICON_STOP;
+            btn.setAttribute("aria-label", "Cancel loading");
+          }
           const footerWrapper = btn.closest(".tw-opacity-0, [class*='tw-opacity-0']");
           if (footerWrapper) footerWrapper.classList.add("read-aloud-force-visible");
         } else {
@@ -1192,8 +1723,24 @@ class ReadAloudPlugin extends Plugin {
         const isSelMatch = Boolean(active && active.sourceType === "selection");
         pill.classList.toggle("is-loading", isSelMatch && active.state === "loading");
         pill.classList.toggle("is-playing", isSelMatch && active.state === "playing");
-        pill.innerHTML = isSelMatch ? ICON_STOP : ICON_SPEAKER;
-        pill.setAttribute("aria-label", isSelMatch ? "Stop reading aloud" : "Read aloud selection");
+        pill.classList.toggle("is-paused", isSelMatch && active.state === "paused");
+        pill.innerHTML = isSelMatch
+          ? active.state === "paused"
+            ? ICON_PLAY
+            : active.state === "playing"
+            ? ICON_PAUSE
+            : ICON_STOP
+          : ICON_SPEAKER;
+        pill.setAttribute(
+          "aria-label",
+          isSelMatch
+            ? active.state === "paused"
+              ? "Resume reading aloud"
+              : active.state === "playing"
+              ? "Pause reading aloud"
+              : "Cancel loading"
+            : "Read aloud selection"
+        );
         if (!isSelMatch && !this.getAnySelectedText(doc)) {
           pill.classList.remove("is-visible");
           pill.style.display = "none";
@@ -1760,7 +2307,9 @@ class ReadAloudPlugin extends Plugin {
         target.el.scrollIntoView({ block: "center", behavior: "smooth" });
       } catch (_) {}
     }
-    if (wantWord) this.startWordHighlight(chunk, session, target.el);
+    if (wantWord && !chunk.isContextRewritten && !chunk.needsContextRewrite) {
+      this.startWordHighlight(chunk, session, target.el);
+    }
   }
 
   // =========================================================================
@@ -1863,11 +2412,59 @@ class ReadAloudPlugin extends Plugin {
     }
   }
 
+  togglePause(session = this.activeSession) {
+    if (!session || session.cancelled) return;
+    if (session.state === "paused") {
+      session.state = "playing";
+      if (session.audioEl) {
+        try {
+          session.audioEl.play().catch(() => {});
+        } catch (_) {}
+      } else if (typeof window !== "undefined" && window.speechSynthesis && window.speechSynthesis.paused) {
+        try {
+          window.speechSynthesis.resume();
+        } catch (_) {}
+      }
+      if (Array.isArray(session._resumeWaiters)) {
+        const waiters = session._resumeWaiters;
+        session._resumeWaiters = [];
+        for (const fn of waiters) fn();
+      }
+    } else if (session.state === "playing") {
+      session.state = "paused";
+      if (session.audioEl) {
+        try {
+          session.audioEl.pause();
+        } catch (_) {}
+      } else if (typeof window !== "undefined" && window.speechSynthesis && window.speechSynthesis.speaking) {
+        try {
+          window.speechSynthesis.pause();
+        } catch (_) {}
+      }
+    }
+    this.syncButtonStates();
+  }
+
+  waitIfPaused(session) {
+    if (!session || session.cancelled || session.state !== "paused") {
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      if (!Array.isArray(session._resumeWaiters)) session._resumeWaiters = [];
+      session._resumeWaiters.push(resolve);
+    });
+  }
+
   stopPlayback() {
     if (this.activeSession) {
       const s = this.activeSession;
       this.activeSession = null;
       s.cancelled = true;
+      if (Array.isArray(s._resumeWaiters)) {
+        const waiters = s._resumeWaiters;
+        s._resumeWaiters = [];
+        for (const fn of waiters) fn();
+      }
       this.clearLineHighlight(s);
       try {
         s.abortController.abort();
@@ -1902,7 +2499,18 @@ class ReadAloudPlugin extends Plugin {
     );
   }
 
+  isCloudTtsEngine() {
+    return this.settings.engine === "cloud";
+  }
+
+  isHttpTtsEngine() {
+    return this.isLocalServerEngine() || this.isCloudTtsEngine();
+  }
+
   getEndpointUrl() {
+    if (this.isCloudTtsEngine()) {
+      return (this.settings.cloudTtsEndpoint || DEFAULT_SETTINGS.cloudTtsEndpoint).trim();
+    }
     return this.settings.ttsEndpoint || this.settings.kokoroEndpoint || DEFAULT_SETTINGS.ttsEndpoint;
   }
 
@@ -1910,25 +2518,211 @@ class ReadAloudPlugin extends Plugin {
     if (engine === "phonon") return PHONON_VOICES;
     if (engine === "supertonic") return SUPERTONIC_VOICES;
     if (engine === "kokoro") return KOKORO_VOICES;
+    if (engine === "cloud") return CLOUD_TTS_VOICES;
     return [];
+  }
+
+  async rewriteWithContextModel(rawText, kind = "table", signal = null) {
+    const endpoint = (this.settings.contextEndpoint || "").trim();
+    const model = (this.settings.contextModel || "").trim();
+    if (!endpoint || !model || !rawText) return "";
+
+    const cacheKey = `${model}::${kind}::${hashShortString(rawText)}`;
+    if (this.contextCache && this.contextCache.has(cacheKey)) {
+      return this.contextCache.get(cacheKey);
+    }
+
+    const systemPrompt =
+      (this.settings.contextSystemPrompt || "").trim() || DEFAULT_CONTEXT_SYSTEM_PROMPT;
+    const isOllama = endpoint.includes("11434") || this.settings.contextProvider === "ollama";
+    const isIfm = /api\.ifm\.ai/i.test(endpoint) || this.settings.contextProvider === "ifm";
+
+    let userPrompt = "";
+    if (kind === "table") {
+      userPrompt = `Rewrite this Markdown table as natural spoken English so a listener understands every important value and relationship without hearing any pipes or dashes:\n\n${rawText}`;
+    } else if (kind === "code") {
+      userPrompt = `Give a brief, clear spoken-English summary of what this code or diagram block shows (do not read syntax symbols aloud):\n\n${rawText}`;
+    } else if (kind === "math") {
+      userPrompt = `Speak this mathematical expression naturally in plain English:\n\n${rawText}`;
+    } else if (kind === "inline") {
+      userPrompt = `Rewrite this paragraph/sentence into natural spoken English. Smoothly verbalize all formulas, LaTeX math, pipes (like conditional probability 'given' or shell pipes), and technical symbols while keeping the exact meaning. Do NOT say 'pipe', 'backslash', 'dollar', or raw Markdown:\n\n${rawText}`;
+    } else {
+      userPrompt = `Rewrite the following Markdown content into a natural spoken script. Skip non-essential formatting, frontmatter, and raw symbols, and explain any tables smoothly:\n\n${rawText}`;
+    }
+
+    // For Qwen3 / reasoning models on Ollama, /no_think disables slow thinking tags
+    if (isOllama && /^qwen3/i.test(model)) {
+      userPrompt = `/no_think\n${userPrompt}`;
+    }
+
+    const headers = { "Content-Type": "application/json" };
+    const apiKey = (this.settings.contextApiKey || "").trim();
+    if (apiKey) {
+      headers.Authorization = `Bearer ${apiKey}`;
+    }
+
+    const payload = {
+      model,
+      temperature: 0.1,
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt },
+      ],
+    };
+    // Keep IFM K2-Horizon thinking off (0 reasoning tokens) for snappy ~0.7-1s replies
+    if (isIfm) {
+      payload.reasoning_effort = "low";
+    }
+
+    // Timeout after 6s so free-tier latency spikes fall back cleanly instead of stalling playback
+    const reqCtrl = new AbortController();
+    let timedOut = false;
+    const onParentAbort = () => reqCtrl.abort();
+    if (signal) {
+      if (signal.aborted) reqCtrl.abort();
+      else signal.addEventListener("abort", onParentAbort, { once: true });
+    }
+    const timer = setTimeout(() => {
+      timedOut = true;
+      reqCtrl.abort();
+    }, 6000);
+
+    let resp;
+    try {
+      resp = await fetch(endpoint, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(payload),
+        signal: reqCtrl.signal,
+      });
+    } catch (err) {
+      if (timedOut) {
+        throw new Error("Context model timed out (>6s)");
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener("abort", onParentAbort);
+    }
+
+    if (!resp.ok) {
+      const errText = await resp.text().catch(() => resp.statusText);
+      throw new Error(`Context model HTTP ${resp.status}: ${errText.slice(0, 140)}`);
+    }
+
+    const data = await resp.json();
+    let content = data?.choices?.[0]?.message?.content || "";
+    // Strip any reasoning tags (<think>...</think>, <ifm|think>...</ifm|think>, or leaked prefixes ending in closing tag)
+    content = String(content)
+      .replace(/<think>[\s\S]*?<\/think>/gi, "")
+      .replace(/<ifm\|think>[\s\S]*?<\/ifm\|think>/gi, "")
+      .replace(/^[\s\S]*?<\/ifm\|think>/gi, "")
+      .replace(/^[\s\S]*?<\/think>/gi, "")
+      .replace(/\|/g, ", ")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    if (content && this.contextCache) {
+      if (this.contextCache.size > 120) {
+        const firstKey = this.contextCache.keys().next().value;
+        this.contextCache.delete(firstKey);
+      }
+      this.contextCache.set(cacheKey, content);
+    }
+    return content;
+  }
+
+  async resolveChunkText(chunk, session) {
+    if (!chunk) return "";
+    if (!chunk.needsContextRewrite || !chunk.rawBlock) {
+      return chunk.text || "";
+    }
+    if (chunk._resolvedText !== undefined) {
+      return chunk._resolvedText;
+    }
+
+    try {
+      const rewritten = await this.rewriteWithContextModel(
+        chunk.rawBlock,
+        chunk.blockKind || "table",
+        session?.abortController?.signal
+      );
+      if (rewritten) {
+        chunk._resolvedText = rewritten;
+        chunk.text = rewritten;
+        chunk.isContextRewritten = true;
+        return rewritten;
+      }
+    } catch (err) {
+      if (session?.cancelled || err?.name === "AbortError") throw err;
+      if (session && !session.contextErrorShown) {
+        session.contextErrorShown = true;
+        new Notice(
+          `Context model unavailable (${err?.message || err}) — using built-in table reader.`,
+          4500
+        );
+      }
+    }
+
+    if (chunk.blockKind === "code" && this.settings.skipNonProseBlocks) {
+      chunk._resolvedText = "";
+      chunk.text = "";
+      return "";
+    }
+
+    const fallback =
+      chunk.blockKind === "table"
+        ? formatMarkdownTableForSpeech(chunk.rawBlock)
+        : cleanTextForSpeech(chunk.rawBlock, { isMarkdown: true, skipNonProseBlocks: false });
+    chunk._resolvedText = fallback;
+    chunk.text = fallback;
+    return fallback;
   }
 
   async playText({ text, sourceType, sourceId, isMarkdown = true, range = null }) {
     this.stopPlayback();
 
-    const cleaned = cleanTextForSpeech(text, {
-      isMarkdown,
-      skipNonProseBlocks: this.settings.skipNonProseBlocks,
-    });
+    const contextMode = this.settings.contextMode || "off";
     const wantSourceLines =
       sourceType === "document" &&
       (this.settings.highlightCurrentLine || this.settings.highlightCurrentWord) &&
       Boolean(nodeFs);
-    const chunks = wantSourceLines
-      ? splitIntoSpeechChunksWithLines(text, {
-          skipNonProseBlocks: this.settings.skipNonProseBlocks,
-        })
-      : splitIntoSpeechChunks(cleaned, 210).map((t) => ({ text: t, line: null }));
+
+    let chunks = [];
+    if (contextMode === "full") {
+      // Defer full-note rewrite to the active session so the stop/loading UI appears immediately
+      const fallbackCleaned = cleanTextForSpeech(text, {
+        isMarkdown,
+        skipNonProseBlocks: false,
+      });
+      if (!fallbackCleaned.trim()) {
+        new Notice("Nothing readable to say.");
+        return;
+      }
+      chunks = [
+        {
+          text: fallbackCleaned,
+          line: wantSourceLines ? 0 : null,
+          rawBlock: text,
+          blockKind: "full",
+          needsContextRewrite: true,
+        },
+      ];
+    } else if (wantSourceLines) {
+      chunks = splitIntoSpeechChunksWithLines(text, {
+        skipNonProseBlocks: this.settings.skipNonProseBlocks,
+        contextMode,
+        contextIncludeCodeAndMath: this.settings.contextIncludeCodeAndMath,
+      });
+    } else {
+      chunks = splitIntoSmartChunks(text, {
+        isMarkdown,
+        skipNonProseBlocks: this.settings.skipNonProseBlocks,
+        contextMode,
+        contextIncludeCodeAndMath: this.settings.contextIncludeCodeAndMath,
+      });
+    }
+
     if (chunks.length === 0) {
       new Notice("Nothing readable to say.");
       return;
@@ -1956,13 +2750,26 @@ class ReadAloudPlugin extends Plugin {
       wordOverlayDoc: null,
       consumedEl: null,
       consumedWords: 0,
+      contextErrorShown: false,
       selectionRange: sourceType === "selection" ? range || this.getSelectionRangeForText(text) : null,
     };
     this.activeSession = session;
     this.syncButtonStates();
 
     try {
-      if (this.isLocalServerEngine()) {
+      // In full-note context mode, rewrite the full text once and split into smooth speech chunks
+      if (contextMode === "full" && chunks.length === 1 && chunks[0].needsContextRewrite) {
+        const rewritten = await this.resolveChunkText(chunks[0], session);
+        if (session.cancelled) return;
+        const split = splitIntoSpeechChunks(rewritten, this.isCloudTtsEngine() ? 380 : 210);
+        chunks = split.map((t) => ({ text: t, line: null }));
+        if (chunks.length === 0) {
+          new Notice("Nothing readable to say.");
+          return;
+        }
+      }
+
+      if (this.isHttpTtsEngine()) {
         await this.playWithLocalServerPipeline(chunks, session);
       } else {
         await this.playWithWebSpeech(chunks, session);
@@ -1972,11 +2779,15 @@ class ReadAloudPlugin extends Plugin {
 
       // Attempt Web Speech fallback if configured and voices exist
       if (
-        this.isLocalServerEngine() &&
+        this.isHttpTtsEngine() &&
         this.settings.autoFallbackToWebSpeech &&
         this.hasWebSpeechVoices()
       ) {
-        new Notice("Local TTS server unavailable — falling back to system speech.");
+        new Notice(
+          this.isCloudTtsEngine()
+            ? "Cloud TTS unavailable — falling back to system speech."
+            : "Local TTS server unavailable — falling back to system speech."
+        );
         try {
           await this.playWithWebSpeech(chunks, session);
           return;
@@ -1984,7 +2795,9 @@ class ReadAloudPlugin extends Plugin {
       }
 
       new Notice(
-        `Read Aloud error: ${err?.message || err}. Open Read Aloud settings to check/start the local TTS server.`,
+        this.isCloudTtsEngine()
+          ? `Cloud Read Aloud error: ${err?.message || err}. Check API key, model, and endpoint in settings.`
+          : `Read Aloud error: ${err?.message || err}. Open Read Aloud settings to check/start the local TTS server.`,
         6000
       );
     } finally {
@@ -1995,24 +2808,26 @@ class ReadAloudPlugin extends Plugin {
   }
 
   async playWithLocalServerPipeline(chunks, session) {
-    const health = await this.getServerHealth();
-    if (!health) {
-      if (this.settings.autoStartServer && childProcess) {
-        new Notice(`Starting local ${this.settings.engine} TTS server...`, 3500);
+    if (this.isLocalServerEngine()) {
+      const health = await this.getServerHealth();
+      if (!health) {
+        if (this.settings.autoStartServer && childProcess) {
+          new Notice(`Starting local ${this.settings.engine} TTS server...`, 3500);
+          await this.ensureServerRunning({ silent: false });
+        } else {
+          throw new Error(`Cannot reach local TTS server at ${this.getEndpointUrl()}`);
+        }
+      } else if (
+        this.serverProc &&
+        health.backend &&
+        health.backend !== this.settings.engine &&
+        this.settings.autoStartServer &&
+        childProcess
+      ) {
+        // Managed server is running a different backend; restart with the selected one
+        this.stopManagedServer();
         await this.ensureServerRunning({ silent: false });
-      } else {
-        throw new Error(`Cannot reach local TTS server at ${this.getEndpointUrl()}`);
       }
-    } else if (
-      this.serverProc &&
-      health.backend &&
-      health.backend !== this.settings.engine &&
-      this.settings.autoStartServer &&
-      childProcess
-    ) {
-      // Managed server is running a different backend; restart with the selected one
-      this.stopManagedServer();
-      await this.ensureServerRunning({ silent: false });
     }
 
     if (session.cancelled) return;
@@ -2022,7 +2837,24 @@ class ReadAloudPlugin extends Plugin {
     let currentPlayIndex = 0;
     let nextSynthIndex = 0;
 
-    // Sequential synthesis worker (concurrency = 1 keeps 2-core CPUs fast without stuttering)
+    const maxChars = this.isCloudTtsEngine() ? 380 : 210;
+    const synthChunkObject = async (chunk) => {
+      const spokenText = await this.resolveChunkText(chunk, session);
+      if (!spokenText || !spokenText.trim()) return [];
+      // Re-split long rewritten blocks (tables/code/formulas) so local TTS (Kokoro/Phonon)
+      // never exceeds its phoneme window, truncates, or drifts mid-sentence.
+      const parts =
+        spokenText.length > maxChars ? splitIntoSpeechChunks(spokenText, maxChars) : [spokenText];
+      const urls = [];
+      for (const part of parts) {
+        if (session.cancelled) break;
+        if (!part || !part.trim()) continue;
+        urls.push(await this.synthesizeChunk(part, session));
+      }
+      return urls;
+    };
+
+    // Sequential synthesis worker (keeps CPU responsive & resolves context rewrites just-in-time)
     const prefetchWorker = (async () => {
       while (!session.cancelled && nextSynthIndex < chunks.length) {
         if (nextSynthIndex - currentPlayIndex > prefetchLimit) {
@@ -2030,7 +2862,7 @@ class ReadAloudPlugin extends Plugin {
           continue;
         }
         const idx = nextSynthIndex++;
-        const p = this.synthesizeChunk(chunks[idx].text, session);
+        const p = synthChunkObject(chunks[idx]);
         audioPromises[idx] = p;
         try {
           await p;
@@ -2044,13 +2876,19 @@ class ReadAloudPlugin extends Plugin {
 
     for (let i = 0; i < chunks.length; i++) {
       if (session.cancelled) break;
+      await this.waitIfPaused(session);
+      if (session.cancelled) break;
       currentPlayIndex = i;
 
       if (!audioPromises[i]) {
-        audioPromises[i] = this.synthesizeChunk(chunks[i].text, session);
+        audioPromises[i] = synthChunkObject(chunks[i]);
       }
 
-      const objectUrl = await audioPromises[i];
+      const urls = await audioPromises[i];
+      if (session.cancelled) break;
+      if (!urls || urls.length === 0) continue;
+
+      await this.waitIfPaused(session);
       if (session.cancelled) break;
 
       if (session.state !== "playing") {
@@ -2059,11 +2897,16 @@ class ReadAloudPlugin extends Plugin {
       }
 
       this.updateLineHighlight(chunks[i], session);
-      await this.playAudioUrl(objectUrl, session, chunks[i]);
-      session.objectUrls.delete(objectUrl);
-      try {
-        URL.revokeObjectURL(objectUrl);
-      } catch (_) {}
+      for (const objectUrl of urls) {
+        if (session.cancelled) break;
+        await this.waitIfPaused(session);
+        if (session.cancelled) break;
+        await this.playAudioUrl(objectUrl, session, chunks[i]);
+        session.objectUrls.delete(objectUrl);
+        try {
+          URL.revokeObjectURL(objectUrl);
+        } catch (_) {}
+      }
     }
 
     await prefetchWorker.catch((err) => {
@@ -2072,21 +2915,44 @@ class ReadAloudPlugin extends Plugin {
   }
 
   async synthesizeChunk(text, session) {
-    const modelName =
-      this.settings.engine === "phonon"
+    const isCloud = this.isCloudTtsEngine();
+    const modelName = isCloud
+      ? (this.settings.cloudTtsModel || "gpt-4o-mini-tts").trim()
+      : this.settings.engine === "phonon"
         ? this.settings.phononModel || "hf://gradium/phonon-31m-en"
         : this.settings.engine;
 
+    const voiceName = isCloud
+      ? (this.settings.cloudTtsVoice || "coral").trim()
+      : this.settings.voice || DEFAULT_VOICE_BY_ENGINE[this.settings.engine] || "Zoey";
+
+    const responseFormat = isCloud ? this.settings.cloudTtsFormat || "mp3" : "wav";
+    const headers = { "Content-Type": "application/json" };
+    const body = {
+      model: modelName,
+      input: text,
+      voice: voiceName,
+      speed: Number(this.settings.speed) || 1.0,
+      response_format: responseFormat,
+    };
+
+    if (isCloud) {
+      const apiKey = (this.settings.cloudTtsApiKey || "").trim();
+      if (apiKey) {
+        headers.Authorization = `Bearer ${apiKey}`;
+      } else if (/api\.openai\.com/i.test(this.getEndpointUrl())) {
+        throw new Error("Missing Cloud TTS API key in settings.");
+      }
+      const instructions = (this.settings.cloudTtsInstructions || "").trim();
+      if (instructions && /gpt-4o|tts/i.test(modelName) && !/^tts-1/i.test(modelName)) {
+        body.instructions = instructions;
+      }
+    }
+
     const resp = await fetch(this.getEndpointUrl(), {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: modelName,
-        input: text,
-        voice: this.settings.voice || DEFAULT_VOICE_BY_ENGINE[this.settings.engine] || "Zoey",
-        speed: Number(this.settings.speed) || 1.0,
-        response_format: "wav",
-      }),
+      headers,
+      body: JSON.stringify(body),
       signal: session.abortController.signal,
     });
 
@@ -2161,7 +3027,8 @@ class ReadAloudPlugin extends Plugin {
     for (let i = 0; i < chunks.length; i++) {
       if (session.cancelled) break;
       const chunk = chunks[i];
-      const spokenText = chunk.text || chunk;
+      const spokenText = (await this.resolveChunkText(chunk, session)) || "";
+      if (!spokenText.trim()) continue;
       this.updateLineHighlight(chunk, session);
       await new Promise((resolve, reject) => {
         const utter = new SpeechSynthesisUtterance(spokenText);
@@ -2351,13 +3218,14 @@ class ReadAloudSettingTab extends PluginSettingTab {
     new Setting(containerEl)
       .setName("TTS Model / Engine")
       .setDesc(
-        "Phonon 31M (Dec 2026, 64.5 MB, highest naturalness on CPU) is recommended for this system."
+        "Use a local engine (Phonon/Supertonic/Kokoro), a Cloud OpenAI-compatible realtime voice model (e.g. gpt-4o-mini-tts), or system speech."
       )
       .addDropdown((dd) =>
         dd
-          .addOption("phonon", "Phonon 31M — Latest & Most Natural (Recommended)")
-          .addOption("supertonic", "Supertonic 3 — 44.1kHz Studio ONNX (31 Languages)")
-          .addOption("kokoro", "Kokoro 82M — Classic ONNX")
+          .addOption("phonon", "Phonon 31M — Latest & Most Natural (Local)")
+          .addOption("supertonic", "Supertonic 3 — 44.1kHz Studio ONNX (Local, 31 Languages)")
+          .addOption("kokoro", "Kokoro 82M — Classic ONNX (Local)")
+          .addOption("cloud", "Cloud TTS — OpenAI / Realtime Compatible (gpt-4o-mini-tts)")
           .addOption("webspeech", "System / Web Speech API")
           .setValue(this.plugin.settings.engine)
           .onChange(async (val) => {
@@ -2371,18 +3239,108 @@ class ReadAloudSettingTab extends PluginSettingTab {
           })
       );
 
-    const voices = this.plugin.getVoicesForEngine();
-    if (voices.length > 0) {
+    if (this.plugin.settings.engine === "cloud") {
+      containerEl.createEl("h3", { text: "Cloud TTS Settings" });
+
       new Setting(containerEl)
-        .setName("Voice")
-        .setDesc(`Select a voice for ${this.plugin.settings.engine}.`)
-        .addDropdown((dd) => {
-          for (const v of voices) dd.addOption(v.id, v.label);
-          dd.setValue(this.plugin.settings.voice).onChange(async (val) => {
-            this.plugin.settings.voice = val;
-            await this.plugin.saveSettings();
-          });
+        .setName("Cloud TTS Endpoint")
+        .setDesc("OpenAI-compatible /v1/audio/speech URL (OpenAI, custom proxy, Groq, etc.).")
+        .addText((txt) =>
+          txt
+            .setPlaceholder("https://api.openai.com/v1/audio/speech")
+            .setValue(this.plugin.settings.cloudTtsEndpoint || DEFAULT_SETTINGS.cloudTtsEndpoint)
+            .onChange(async (val) => {
+              this.plugin.settings.cloudTtsEndpoint =
+                val.trim() || DEFAULT_SETTINGS.cloudTtsEndpoint;
+              await this.plugin.saveSettings();
+            })
+        );
+
+      new Setting(containerEl)
+        .setName("Cloud TTS API Key")
+        .setDesc("Stored locally in Obsidian plugin settings. Required for OpenAI cloud endpoints.")
+        .addText((txt) => {
+          txt.inputEl.type = "password";
+          txt
+            .setPlaceholder("sk-...")
+            .setValue(this.plugin.settings.cloudTtsApiKey || "")
+            .onChange(async (val) => {
+              this.plugin.settings.cloudTtsApiKey = val.trim();
+              await this.plugin.saveSettings();
+            });
         });
+
+      new Setting(containerEl)
+        .setName("Cloud TTS Model")
+        .setDesc("Example: gpt-4o-mini-tts (supports speaking instructions), tts-1, tts-1-hd.")
+        .addText((txt) =>
+          txt
+            .setPlaceholder("gpt-4o-mini-tts")
+            .setValue(this.plugin.settings.cloudTtsModel || DEFAULT_SETTINGS.cloudTtsModel)
+            .onChange(async (val) => {
+              this.plugin.settings.cloudTtsModel = val.trim() || DEFAULT_SETTINGS.cloudTtsModel;
+              await this.plugin.saveSettings();
+            })
+        );
+
+      new Setting(containerEl)
+        .setName("Cloud Voice")
+        .setDesc("Voice ID supported by your cloud provider (e.g. coral, nova, alloy, sage, onyx).")
+        .addText((txt) =>
+          txt
+            .setPlaceholder("coral")
+            .setValue(this.plugin.settings.cloudTtsVoice || DEFAULT_SETTINGS.cloudTtsVoice)
+            .onChange(async (val) => {
+              this.plugin.settings.cloudTtsVoice = val.trim() || DEFAULT_SETTINGS.cloudTtsVoice;
+              await this.plugin.saveSettings();
+            })
+        );
+
+      new Setting(containerEl)
+        .setName("Audio Format")
+        .setDesc("mp3 is smaller and faster over the network; wav is uncompressed.")
+        .addDropdown((dd) =>
+          dd
+            .addOption("mp3", "mp3 (Recommended for cloud)")
+            .addOption("wav", "wav")
+            .setValue(this.plugin.settings.cloudTtsFormat || "mp3")
+            .onChange(async (val) => {
+              this.plugin.settings.cloudTtsFormat = val;
+              await this.plugin.saveSettings();
+            })
+        );
+
+      new Setting(containerEl)
+        .setName("Speaking Instructions")
+        .setDesc(
+          "Sent to instruction-aware models like gpt-4o-mini-tts to control tone, pacing, and how tables/symbols are spoken."
+        )
+        .addTextArea((ta) => {
+          ta.inputEl.rows = 3;
+          ta.inputEl.addClass("read-aloud-textarea");
+          ta.setPlaceholder(DEFAULT_CLOUD_TTS_INSTRUCTIONS)
+            .setValue(
+              this.plugin.settings.cloudTtsInstructions ?? DEFAULT_CLOUD_TTS_INSTRUCTIONS
+            )
+            .onChange(async (val) => {
+              this.plugin.settings.cloudTtsInstructions = val;
+              await this.plugin.saveSettings();
+            });
+        });
+    } else {
+      const voices = this.plugin.getVoicesForEngine();
+      if (voices.length > 0) {
+        new Setting(containerEl)
+          .setName("Voice")
+          .setDesc(`Select a voice for ${this.plugin.settings.engine}.`)
+          .addDropdown((dd) => {
+            for (const v of voices) dd.addOption(v.id, v.label);
+            dd.setValue(this.plugin.settings.voice).onChange(async (val) => {
+              this.plugin.settings.voice = val;
+              await this.plugin.saveSettings();
+            });
+          });
+      }
     }
 
     new Setting(containerEl)
@@ -2399,11 +3357,16 @@ class ReadAloudSettingTab extends PluginSettingTab {
           })
       );
 
-    if (this.plugin.settings.engine === "phonon") {
+    const isLocal = this.plugin.isLocalServerEngine();
+    const isCloud = this.plugin.isCloudTtsEngine();
+    const isHttp = this.plugin.isHttpTtsEngine();
+    const contextMode = this.plugin.settings.contextMode || "off";
+
+    if (isLocal && this.plugin.settings.engine === "phonon") {
       new Setting(containerEl)
         .setName("Phonon Checkpoint")
         .setDesc(
-          "phonon-31m-en (64.5 MB, Apache 2.0, zero setup) or phonon-40m-en (74.6 MB, 2117 Elo, requires HF_TOKEN)."
+          "phonon-31m-en (64.5 MB, Apache 2.0, zero setup) or phonon-40m-en (74.6 MB, highest Elo, requires HF_TOKEN)."
         )
         .addDropdown((dd) =>
           dd
@@ -2420,15 +3383,15 @@ class ReadAloudSettingTab extends PluginSettingTab {
         );
     }
 
-    if (this.plugin.settings.engine === "kokoro") {
+    if (isLocal && this.plugin.settings.engine === "kokoro") {
       new Setting(containerEl)
         .setName("Kokoro Model Variant")
         .setDesc(
-          "int8 (~88 MB, ~250 MB RAM, VNNI-accelerated for i3-1115G4) or fp32 (~310 MB, ~550 MB RAM)."
+          "int8 (~88 MB, ~250 MB RAM, recommended for 8GB RAM CPU-only laptops) or fp32 (~310 MB, ~550 MB RAM)."
         )
         .addDropdown((dd) =>
           dd
-            .addOption("int8", "kokoro-v1.0.int8.onnx (Recommended for 8GB RAM / i3)")
+            .addOption("int8", "kokoro-v1.0.int8.onnx (Recommended for 8GB RAM)")
             .addOption("fp32", "kokoro-v1.0.onnx (FP32 Full Precision)")
             .setValue(this.plugin.settings.kokoroVariant)
             .onChange(async (val) => {
@@ -2438,36 +3401,191 @@ class ReadAloudSettingTab extends PluginSettingTab {
         );
     }
 
+    containerEl.createEl("h3", { text: "Context-Aware Reading (Tables, Formulas & Symbols)" });
+
     new Setting(containerEl)
-      .setName("Local TTS HTTP Endpoint")
-      .setDesc("OpenAI-compatible /v1/audio/speech URL.")
-      .addText((txt) =>
-        txt
-          .setPlaceholder("http://127.0.0.1:8880/v1/audio/speech")
-          .setValue(this.plugin.getEndpointUrl())
+      .setName("Context-Aware Mode")
+      .setDesc(
+        "Rewrites tables, formulas, pipes, and Unicode math into natural spoken English so the voice never says 'pipe' or misreads symbols."
+      )
+      .addDropdown((dd) =>
+        dd
+          .addOption("off", "Off (use built-in table & formula cleaner only)")
+          .addOption("tables", "Smart: Tables, formulas & special symbols (Near-Realtime)")
+          .addOption("full", "Full note / selection (Best with fast cloud models)")
+          .setValue(contextMode)
           .onChange(async (val) => {
-            this.plugin.settings.ttsEndpoint = val.trim() || DEFAULT_SETTINGS.ttsEndpoint;
+            this.plugin.settings.contextMode = val;
             await this.plugin.saveSettings();
+            this.display();
           })
       );
 
-    new Setting(containerEl)
-      .setName("Look-ahead prefetch chunks")
-      .setDesc("Pre-synthesizes upcoming sentences while playing so speech never stutters.")
-      .addSlider((sl) =>
-        sl
-          .setLimits(1, 4, 1)
-          .setValue(this.plugin.settings.prefetchCount)
-          .setDynamicTooltip()
-          .onChange(async (val) => {
-            this.plugin.settings.prefetchCount = val;
+    if (contextMode !== "off") {
+      new Setting(containerEl)
+        .setName("Context Model Provider")
+        .setDesc("Pick a preset to auto-fill the endpoint and recommended model.")
+        .addDropdown((dd) => {
+          for (const [id, preset] of Object.entries(CONTEXT_PROVIDER_PRESETS)) {
+            dd.addOption(id, preset.label);
+          }
+          dd.setValue(this.plugin.settings.contextProvider || "ollama").onChange(async (val) => {
+            this.plugin.settings.contextProvider = val;
+            const preset = CONTEXT_PROVIDER_PRESETS[val];
+            if (preset && val !== "custom") {
+              this.plugin.settings.contextEndpoint = preset.endpoint;
+              this.plugin.settings.contextModel = preset.model;
+            }
             await this.plugin.saveSettings();
-          })
+            this.display();
+          });
+        });
+
+      new Setting(containerEl)
+        .setName("Context Model Endpoint")
+        .setDesc("OpenAI-compatible /v1/chat/completions URL (works for IFM, Ollama, and cloud APIs).")
+        .addText((txt) =>
+          txt
+            .setPlaceholder("https://api.ifm.ai/v1/chat/completions")
+            .setValue(
+              this.plugin.settings.contextEndpoint || DEFAULT_SETTINGS.contextEndpoint
+            )
+            .onChange(async (val) => {
+              this.plugin.settings.contextEndpoint = val.trim();
+              await this.plugin.saveSettings();
+            })
+        );
+
+      const providerPreset = CONTEXT_PROVIDER_PRESETS[this.plugin.settings.contextProvider || "ollama"];
+      if (!providerPreset || providerPreset.requiresKey || this.plugin.settings.contextProvider === "custom") {
+        new Setting(containerEl)
+          .setName("Context Model API Key")
+          .setDesc("Leave blank for local Ollama. Stored locally in Obsidian plugin settings.")
+          .addText((txt) => {
+            txt.inputEl.type = "password";
+            txt
+              .setPlaceholder("sk-... / IFM-... / gsk_...")
+              .setValue(this.plugin.settings.contextApiKey || "")
+              .onChange(async (val) => {
+                this.plugin.settings.contextApiKey = val.trim();
+                await this.plugin.saveSettings();
+              });
+          });
+      }
+
+      new Setting(containerEl)
+        .setName("Context Model Name")
+        .setDesc("Fast picks: IFM/K2-Horizon-375B-A23B (auto reasoning_effort: low), llama-3.1-8b-instant, gemini-2.5-flash, or local qwen3:1.7b.")
+        .addText((txt) =>
+          txt
+            .setPlaceholder("IFM/K2-Horizon-375B-A23B")
+            .setValue(this.plugin.settings.contextModel || DEFAULT_SETTINGS.contextModel)
+            .onChange(async (val) => {
+              this.plugin.settings.contextModel = val.trim();
+              await this.plugin.saveSettings();
+            })
+        );
+
+      if (contextMode === "tables") {
+        new Setting(containerEl)
+          .setName("Summarize fenced code, diagrams & display math")
+          .setDesc(
+            "When ON, overrides skipping for code/mermaid/$$math$$ blocks and asks the context model for a spoken summary (may feel like paraphrasing on code blocks)."
+          )
+          .addToggle((tg) =>
+            tg.setValue(Boolean(this.plugin.settings.contextIncludeCodeAndMath)).onChange(async (val) => {
+              this.plugin.settings.contextIncludeCodeAndMath = val;
+              await this.plugin.saveSettings();
+            })
+          );
+      }
+
+      new Setting(containerEl)
+        .setName("Context System Prompt")
+        .setDesc("Controls what to read, what to skip, and how tables/symbols are turned into speech.")
+        .addTextArea((ta) => {
+          ta.inputEl.rows = 4;
+          ta.inputEl.addClass("read-aloud-textarea");
+          ta.setPlaceholder(DEFAULT_CONTEXT_SYSTEM_PROMPT)
+            .setValue(
+              this.plugin.settings.contextSystemPrompt ?? DEFAULT_CONTEXT_SYSTEM_PROMPT
+            )
+            .onChange(async (val) => {
+              this.plugin.settings.contextSystemPrompt = val;
+              await this.plugin.saveSettings();
+            });
+        })
+        .addExtraButton((btn) =>
+          btn
+            .setIcon("rotate-ccw")
+            .setTooltip("Reset to default prompt")
+            .onClick(async () => {
+              this.plugin.settings.contextSystemPrompt = DEFAULT_CONTEXT_SYSTEM_PROMPT;
+              await this.plugin.saveSettings();
+              this.display();
+            })
+        );
+
+      const testCtxSetting = new Setting(containerEl)
+        .setName("Test Context Model")
+        .setDesc("Runs a small sample Markdown table through your context model and shows the spoken result.");
+      const testCtxOut = testCtxSetting.descEl.createDiv({ cls: "read-aloud-context-preview" });
+      testCtxSetting.addButton((btn) =>
+        btn.setButtonText("Test Table Rewrite").onClick(async () => {
+          const sampleTable = [
+            "| Protocol | Port | Encrypted |",
+            "| :--- | :---: | :--- |",
+            "| HTTP | 80 | No |",
+            "| HTTPS | 443 | Yes (TLS) |",
+          ].join("\n");
+          btn.setDisabled(true);
+          btn.setButtonText("Testing...");
+          testCtxOut.setText("Calling context model...");
+          testCtxOut.removeClass("read-aloud-status-ok", "read-aloud-status-err");
+          try {
+            const out = await this.plugin.rewriteWithContextModel(sampleTable, "table");
+            testCtxOut.setText(out || "(Empty response)");
+            testCtxOut.addClass("read-aloud-status-ok");
+          } catch (err) {
+            testCtxOut.setText(`Error: ${err?.message || err}`);
+            testCtxOut.addClass("read-aloud-status-err");
+          } finally {
+            btn.setDisabled(false);
+            btn.setButtonText("Test Table Rewrite");
+          }
+        })
       );
+    }
+
+    containerEl.createEl("h3", { text: "Playback & Highlighting" });
+
+    if (isHttp) {
+      new Setting(containerEl)
+        .setName("Look-ahead prefetch chunks")
+        .setDesc("Pre-synthesizes upcoming sentences while playing so speech never stutters.")
+        .addSlider((sl) =>
+          sl
+            .setLimits(1, 4, 1)
+            .setValue(this.plugin.settings.prefetchCount)
+            .setDynamicTooltip()
+            .onChange(async (val) => {
+              this.plugin.settings.prefetchCount = val;
+              await this.plugin.saveSettings();
+            })
+        );
+    }
 
     new Setting(containerEl)
-      .setName("Skip tables, charts, and code blocks")
-      .setDesc("When ON, skips tables, Mermaid/chart diagrams, display math, and code blocks.")
+      .setName(
+        contextMode === "tables"
+          ? "Skip code blocks, charts, and media embeds"
+          : "Skip tables, charts, and code blocks"
+      )
+      .setDesc(
+        contextMode === "tables"
+          ? "Skips fenced code blocks, Mermaid/chart diagrams, display math, and media embeds. Tables are still read naturally by Context-Aware Mode."
+          : "When ON, skips tables, Mermaid/chart diagrams, display math, media embeds, and code blocks."
+      )
       .addToggle((tg) =>
         tg.setValue(this.plugin.settings.skipNonProseBlocks).onChange(async (val) => {
           this.plugin.settings.skipNonProseBlocks = val;
@@ -2487,16 +3605,6 @@ class ReadAloudSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName("Auto-start local TTS server")
-      .setDesc("Automatically start the bundled local server via uv when reading aloud.")
-      .addToggle((tg) =>
-        tg.setValue(this.plugin.settings.autoStartServer).onChange(async (val) => {
-          this.plugin.settings.autoStartServer = val;
-          await this.plugin.saveSettings();
-        })
-      );
-
-    new Setting(containerEl)
       .setName("Highlight line being read")
       .setDesc("Keeps the current line visible and highlighted while reading a note.")
       .addToggle((tg) =>
@@ -2511,7 +3619,7 @@ class ReadAloudSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("Highlight the word being spoken")
-      .setDesc("Highlights each word as it is read, in both live preview, reading mode and selections.")
+      .setDesc("Highlights each word as it is read (skipped on LLM-rewritten blocks to avoid drift).")
       .addToggle((tg) =>
         tg.setValue(this.plugin.settings.highlightCurrentWord).onChange(async (val) => {
           this.plugin.settings.highlightCurrentWord = val;
@@ -2522,43 +3630,94 @@ class ReadAloudSettingTab extends PluginSettingTab {
         })
       );
 
+    if (isHttp) {
+      new Setting(containerEl)
+        .setName("Fall back to system voice on error")
+        .setDesc("If the local or cloud TTS engine is unreachable, automatically fall back to Web Speech.")
+        .addToggle((tg) =>
+          tg.setValue(Boolean(this.plugin.settings.autoFallbackToWebSpeech)).onChange(async (val) => {
+            this.plugin.settings.autoFallbackToWebSpeech = val;
+            await this.plugin.saveSettings();
+          })
+        );
+    }
+
     new Setting(containerEl)
-      .setName("One-click local setup")
-      .setDesc(
-        "Installs uv if missing, makes the server scripts executable, and downloads the selected model. Internet needed on first run."
-      )
+      .setName("Test Voice")
+      .setDesc(`Play a short sample sentence using ${isCloud ? "Cloud TTS" : this.plugin.settings.engine}.`)
       .addButton((btn) =>
-        btn.setButtonText("Download model & set up").onClick(async () => {
-          btn.setDisabled(true);
-          btn.setButtonText("Setting up...");
-          try {
-            await this.plugin.oneClickSetup();
-          } finally {
-            btn.setDisabled(false);
-            btn.setButtonText("Download model & set up");
-          }
+        btn.setButtonText("Test Voice").onClick(() => {
+          this.plugin.playText({
+            text: "Read aloud is running smoothly with natural voice synthesis.",
+            sourceType: "test",
+            sourceId: "settings-test",
+            isMarkdown: false,
+          });
         })
       );
 
-    const statusSetting = new Setting(containerEl)
-      .setName("Local TTS Server Status")
-      .setDesc("Check connection or start/test the bundled local TTS server.");
+    if (isLocal) {
+      containerEl.createEl("h3", { text: "Local TTS Server" });
 
-    const statusEl = statusSetting.descEl.createDiv({ cls: "read-aloud-status-row" });
-    const updateStatus = async () => {
-      const info = await this.plugin.getServerHealth();
-      if (info) {
-        statusEl.setText(`Connected (${info.backend || "local"}: ${info.model || "ready"}).`);
-      } else {
-        statusEl.setText("Not running yet.");
-      }
-      statusEl.classList.toggle("read-aloud-status-ok", Boolean(info));
-      statusEl.classList.toggle("read-aloud-status-err", !info);
-    };
-    updateStatus();
+      new Setting(containerEl)
+        .setName("Local TTS HTTP Endpoint")
+        .setDesc("OpenAI-compatible /v1/audio/speech URL for your local TTS server.")
+        .addText((txt) =>
+          txt
+            .setPlaceholder("http://127.0.0.1:8880/v1/audio/speech")
+            .setValue(this.plugin.settings.ttsEndpoint || DEFAULT_SETTINGS.ttsEndpoint)
+            .onChange(async (val) => {
+              this.plugin.settings.ttsEndpoint = val.trim() || DEFAULT_SETTINGS.ttsEndpoint;
+              await this.plugin.saveSettings();
+            })
+        );
 
-    statusSetting
-      .addButton((btn) =>
+      new Setting(containerEl)
+        .setName("Auto-start local TTS server")
+        .setDesc("Automatically start the bundled local server via uv when reading aloud.")
+        .addToggle((tg) =>
+          tg.setValue(this.plugin.settings.autoStartServer).onChange(async (val) => {
+            this.plugin.settings.autoStartServer = val;
+            await this.plugin.saveSettings();
+          })
+        );
+
+      new Setting(containerEl)
+        .setName("One-click local setup")
+        .setDesc(
+          "Installs uv if missing, makes the server scripts executable, and downloads the selected model. Internet needed on first run."
+        )
+        .addButton((btn) =>
+          btn.setButtonText("Download model & set up").onClick(async () => {
+            btn.setDisabled(true);
+            btn.setButtonText("Setting up...");
+            try {
+              await this.plugin.oneClickSetup();
+            } finally {
+              btn.setDisabled(false);
+              btn.setButtonText("Download model & set up");
+            }
+          })
+        );
+
+      const statusSetting = new Setting(containerEl)
+        .setName("Local TTS Server Status")
+        .setDesc("Check connection or start/restart the bundled local TTS server.");
+
+      const statusEl = statusSetting.descEl.createDiv({ cls: "read-aloud-status-row" });
+      const updateStatus = async () => {
+        const info = await this.plugin.getServerHealth();
+        if (info) {
+          statusEl.setText(`Connected (${info.backend || "local"}: ${info.model || "ready"}).`);
+        } else {
+          statusEl.setText("Not running yet.");
+        }
+        statusEl.classList.toggle("read-aloud-status-ok", Boolean(info));
+        statusEl.classList.toggle("read-aloud-status-err", !info);
+      };
+      updateStatus();
+
+      statusSetting.addButton((btn) =>
         btn.setButtonText("Start / Restart Server").onClick(async () => {
           btn.setDisabled(true);
           btn.setButtonText("Starting...");
@@ -2572,17 +3731,8 @@ class ReadAloudSettingTab extends PluginSettingTab {
             updateStatus();
           }
         })
-      )
-      .addButton((btn) =>
-        btn.setButtonText("Test Voice").onClick(() => {
-          this.plugin.playText({
-            text: "Local read aloud is running smoothly with natural voice synthesis.",
-            sourceType: "test",
-            sourceId: "settings-test",
-            isMarkdown: false,
-          });
-        })
       );
+    }
   }
 }
 
