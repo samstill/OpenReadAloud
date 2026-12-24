@@ -1,24 +1,25 @@
 # Read Aloud AI
 
-Read your Obsidian notes, Copilot replies, and selected text aloud using local neural voices — or your browser's built-in speech synthesis.
+Read your Obsidian notes, Copilot replies, and selected text aloud using local neural voices, OpenAI-compatible Cloud TTS models, or your browser's built-in speech synthesis — with optional **context-aware rewriting** for Markdown tables, inline LaTeX formulas, pipes, and Unicode math.
 
-A speaker button sits in every note's header, a floating pill follows your selection, and Copilot responses get their own read-aloud control. Everything is synthesized locally; no text is sent to a third-party service.
+A speaker button sits in every note's header (with **Pause / Resume**), a floating pill follows your selection, and Copilot responses get their own read-aloud control. Local engines run fully offline; cloud TTS and context-aware LLM providers are optional and configured by you.
 
 - **Author:** Harshit Padha
 - **Plugin ID:** `open-read-aloud`
-- **Version:** 1.0.0
+- **Version:** 1.2.0
 - **Minimum Obsidian:** 1.4.0
 
 ## Features
 
-- **Document header button** — speaker icon in the top-right of each Markdown note, with an adjacent skip-non-prose toggle.
-- **Selection pill** — highlight any text to reveal a floating Read Aloud pill; also available as a right-click menu action.
-- **Copilot integration** — read-aloud buttons injected into Copilot chat responses, with tables, code blocks, and source chips excluded from speech.
-- **Local TTS server** — an OpenAI-compatible HTTP server (`http://127.0.0.1:8880`) supporting Phonon, Supertonic and Kokoro voices.
-- **Managed auto-start** — Obsidian Desktop launches and monitors the server for you; Web Speech is used as a fallback if the local engine fails.
-- **Live highlighting** — the current line/block, and each word as it is spoken (karaoke style), is highlighted in live preview, reading mode and selections, and scrolled into view while a note is read aloud.
-- **One-click local setup** — a settings button and command that install `uv` if missing, make the server scripts executable, and download/verify the selected model.
-- **Clean speech text** — strips frontmatter, comments, fenced code, tables and other non-prose blocks before synthesis.
+- **Document header button with Pause / Resume** — speaker icon in the top-right of each Markdown note; pauses right where you are so you can take notes or internalize a concept, then resumes seamlessly.
+- **Selection pill** — highlight any text (including rendered tables in Reading Mode or Copilot chat) to reveal a floating Read Aloud pill; also available as a right-click menu action.
+- **Copilot integration** — read-aloud buttons injected into Copilot chat responses, with full Markdown & context-aware support and Pause / Resume.
+- **Local & Cloud TTS engines** — supports local **Phonon 31M**, **Supertonic 3**, **Kokoro 82M**, **Cloud TTS** (OpenAI-compatible `/v1/audio/speech` such as `gpt-4o-mini-tts` with speaking instructions), and **Web Speech API** fallback.
+- **Context-Aware Reading (Tables, Formulas & Symbols)** — optional near-realtime rewriting via any OpenAI-compatible `/v1/chat/completions` provider (**IFM Cloud `K2-Horizon-375B-A23B`**, **Local Ollama `qwen3:1.7b`**, **OpenAI `gpt-4o-mini`**, **Google Gemini `gemini-2.5-flash`**, **Groq `llama-3.1-8b-instant`**, or custom). Plain sentences play immediately while tables, formulas, pipes, and Unicode math are rewritten in the background and cached.
+- **Zero-latency built-in cleaner** — converts Unicode mathematical italics (`𝑂(𝑛)` → `Big O of n`), superscripts (`𝑛²` → `n squared`), common LaTeX (`\frac`, `\sqrt`, Greek letters), conditional probability pipes (`P(A|B)` → `P of A given B`), and operators (`||`, `&&`, `->`, `<=`, `>=`) even offline. Also strips embedded videos (`<iframe>`, `<video>`, `<audio>`, `![[video.mp4]]`, YouTube/Vimeo links).
+- **Managed auto-start** — Obsidian Desktop launches and monitors the local server for you; Web Speech is used as a fallback if the engine fails.
+- **High-contrast live highlighting** — warm, blend-mode-aware line and word highlighting tuned for both Light and Dark themes (skipped on LLM-rewritten blocks so highlights never drift).
+- **One-click local setup** — a settings button and command that install `uv` if missing, make the server scripts executable, and download/verify the selected local model.
 
 ## Requirements
 
@@ -68,9 +69,9 @@ curl http://127.0.0.1:8880/health
 
 ## Usage
 
-- **Active note:** click the speaker button in the note header, or the skip-non-prose button beside it.
-- **Selection:** highlight text and click the floating pill, or right-click → **Read aloud selection**. The selected text is highlighted word by word as it is read.
-- **Copilot:** click the Read Aloud button on a Copilot response.
+- **Active note:** click the speaker button in the note header. Click it again while reading to **pause**, and click again to **resume** from the exact same spot.
+- **Selection:** highlight text (including rendered tables in Reading Mode or Copilot chat) and click the floating pill, or right-click → **Read aloud selection**.
+- **Copilot:** click the Read Aloud button on a Copilot response (supports Pause / Resume and context-aware tables/formulas).
 - **Command palette (`Ctrl/Cmd + P`):**
   - `Read Aloud AI: Read aloud active document`
   - `Read Aloud AI: Read aloud selection`
@@ -82,22 +83,28 @@ curl http://127.0.0.1:8880/health
 
 ## Settings
 
+Settings are organized into four sections: **Voice Engine**, **Context-Aware Reading**, **Playback & Highlighting**, and **Local TTS Server** *(shown only when a local engine is selected)*.
+
 | Setting | Default | Purpose |
 |---|---|---|
-| Engine | `phonon` | `phonon`, `supertonic`, `kokoro`, or `webspeech` |
-| TTS endpoint | `http://127.0.0.1:8880/v1/audio/speech` | Local server address |
-| Phonon model | `hf://gradium/phonon-31m-en` | Model used by the Phonon backend |
-| Voice | `Zoey` | Engine-specific voice name |
+| Engine | `phonon` | `phonon`, `supertonic`, `kokoro`, `cloud`, or `webspeech` |
+| Cloud TTS Endpoint / Key / Model / Voice / Format / Instructions | `https://api.openai.com/v1/audio/speech` | OpenAI-compatible `/v1/audio/speech` settings (supports `gpt-4o-mini-tts` speaking instructions) |
+| Voice | `Zoey` | Local engine-specific voice name |
 | Speed | `1.0` | Playback rate |
-| Prefetch count | `2` | Audio chunks buffered ahead |
-| Skip non-prose blocks | on | Ignore code, tables, charts |
-| Auto-start server | on | Launch the local server with Obsidian |
-| Web Speech fallback | on | Use browser TTS if the server is unavailable |
+| Context-Aware Mode | `off` | `off`, `tables` (Smart: tables, formulas & symbols — near-realtime), or `full` |
+| Context Model Provider | `ollama` | Presets: `ifm`, `ollama`, `openai`, `gemini`, `groq`, or `custom` |
+| Context Endpoint / Key / Model | `http://127.0.0.1:11434/v1/chat/completions` | OpenAI-compatible `/v1/chat/completions` endpoint; auto-sets `reasoning_effort: "low"` for IFM and strips reasoning tags (`<think>`, `</ifm\|think>`) |
+| Summarize code, diagrams & display math | off | Overrides skipping for fenced code/mermaid/`$$math$$` blocks when in Smart mode |
+| Context System Prompt | Built-in | Custom prompt with one-click reset button + **Test Table Rewrite** preview |
+| Prefetch count | `2` | Audio chunks buffered ahead (HTTP engines only) |
+| Skip non-prose blocks | on | Skips fenced code, diagrams, display math, and media embeds (tables are still read in Smart mode) |
 | Selection pill | on | Show the floating selection control |
-| Highlight current line | on | Highlight and scroll to the line/block being spoken |
-| Highlight the spoken word | on | Highlight each word as it is read (works in live preview, reading mode and selections) |
+| Highlight current line | on | High-contrast active line highlight |
+| Highlight the spoken word | on | High-contrast blend-mode word highlight (skipped on LLM-rewritten blocks to prevent drift) |
+| Web Speech fallback | on | Use browser TTS if the local or cloud engine fails |
+| Local TTS endpoint / Auto-start / Setup / Status | `http://127.0.0.1:8880/v1/audio/speech` | Local server controls (hidden on Cloud TTS / Web Speech) |
 
-Voices by engine: Phonon (12 voices, e.g. `Zoey`, `Juniper`), Supertonic (`F1`–`F5`, `M1`–`M5`), Kokoro (`af_heart`, etc.).
+Voices by engine: Phonon (12 voices, e.g. `Zoey`, `Juniper`), Supertonic (`F1`–`F5`, `M1`–`M5`), Kokoro (`af_heart`, etc.), Cloud TTS (e.g. `coral`, `alloy`, `nova`, `sage`, or any custom provider voice).
 
 ## Running the server manually
 
@@ -125,7 +132,7 @@ This plugin:
 - Reads note, selection and Copilot-response text, and writes a small `data.json` settings file inside its own plugin folder.
 - Optionally uses the browser's Web Speech API, which sends text to the operating system's speech service.
 
-No readable content is uploaded to any remote server. Changing the endpoint setting to a remote URL is possible but not required.
+No readable content is uploaded to any remote server unless you explicitly enable **Cloud TTS** or **Context-Aware Reading** with a remote endpoint (such as IFM, OpenAI, Gemini, or Groq). Local engines (`phonon`, `supertonic`, `kokoro`) and local Ollama stay entirely on your machine.
 
 ## Troubleshooting
 
